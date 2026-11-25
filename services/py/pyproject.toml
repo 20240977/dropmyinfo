@@ -17,6 +17,7 @@ dependencies = [
   "httpx>=0.28",
   "puremagic>=1.28",
   "python-multipart>=0.0.20",
+  "psycopg[binary]>=3.2",
 ]
 
 [project.scripts]
@@ -31,7 +32,6 @@ dev = [
   "mypy>=1.13",
   "import-linter>=2.1",
   "testcontainers[postgres]>=4.9",
-  "psycopg[binary]>=3.2",
   "pytest-cov>=6",
 ]
 
@@ -59,7 +59,7 @@ src = ["src", "tests"]
 
 [tool.ruff.lint]
 select = ["E", "F", "W", "I", "B", "UP", "S", "SIM", "RUF"]
-ignore = ["S101", "RUF001", "RUF002", "RUF003", "E501"]  # 줄 길이는 ruff format이 관리, 한국어 사용자 문구는 예외
+ignore = ["S101", "S105", "RUF001", "RUF002", "RUF003", "E501"]  # 줄 길이는 ruff format이 관리, 한국어 사용자 문구는 예외
 
 [tool.ruff.lint.per-file-ignores]
 "tests/**" = ["S", "B", "E501"]

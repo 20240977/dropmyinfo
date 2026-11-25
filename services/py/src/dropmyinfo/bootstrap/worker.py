@@ -12,7 +12,7 @@ def run_worker() -> None:
     concurrency = os.environ.get("DMI_WORKER_CONCURRENCY", "2")
     sys.argv = [
         "dramatiq",
-        "dropmyinfo.adapters.inbound.worker.actors",
+        "dropmyinfo.bootstrap.worker_actors",
         "--processes",
         "1",
         "--threads",

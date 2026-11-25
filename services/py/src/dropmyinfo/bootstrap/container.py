@@ -8,6 +8,7 @@ from dropmyinfo.adapters.outbound.filetype import MagicFileTypeDetector
 from dropmyinfo.adapters.outbound.postgres.db import PgInstallationRepository, make_engine
 from dropmyinfo.adapters.outbound.postgres.ingest_repo import PgIngestRepository
 from dropmyinfo.adapters.outbound.postgres.read_models import ReadModels
+from dropmyinfo.adapters.outbound.redis.job_queue import RecordingJobQueue
 from dropmyinfo.application.capture_service import CaptureService
 from dropmyinfo.application.gate_service import GateService
 from dropmyinfo.application.ports.ingest import JobQueue
@@ -51,5 +52,27 @@ def build_context(settings: Settings, job_queue: JobQueue | None = None) -> AppC
             "uploads": uploads,
             "capture": CaptureService(ingest_repo, blobs, queue, utc_now),
             "job_queue": queue,
+            "redis_url": settings.redis_url,
         },
     )
+
+
+async def purge_expired_uploads() -> int:
+    """만료(24시간)된 미완료 업로드 조각을 지운다. worker의 reconciler가 주기적으로 부른다."""
+    from dropmyinfo.bootstrap.settings import get_settings
+
+    settings = get_settings()
+    engine = make_engine(settings.sqlalchemy_url())
+    try:
+        svc = UploadService(
+            PgIngestRepository(engine),
+            FileSystemBlobStore(settings.data_dir),
+            RecordingJobQueue(),
+            MagicFileTypeDetector(),
+            settings.data_dir / "uploads",
+            settings.max_file_bytes,
+            utc_now,
+        )
+        return await svc.purge_expired()
+    finally:
+        await engine.dispose()

@@ -7,6 +7,7 @@ import { AssistantPage } from '../routes/AssistantPage'
 import { SettingsPage } from '../routes/SettingsPage'
 import { ExplorePage, InboxPage, ItemPage, JobsPage, RecentPage, SearchPage, TrashPage } from '../routes/BasicPages'
 import { useUi } from '../state/ui'
+import { useServerEvents } from '../api/events'
 
 export function createQueryClient() {
   return new QueryClient({ defaultOptions: { queries: { staleTime: 5_000, refetchOnWindowFocus: false } } })
@@ -14,6 +15,7 @@ export function createQueryClient() {
 
 // 전역 단축키 (PRD UI-10.1): Ctrl+K 검색, Ctrl+U 자료 추가, Esc 모바일 사이드바 닫기
 function GlobalShortcuts() {
+  useServerEvents()
   const openModal = useUi((s) => s.openModal)
   const setSidebarOpen = useUi((s) => s.setSidebarOpen)
   useEffect(() => {
