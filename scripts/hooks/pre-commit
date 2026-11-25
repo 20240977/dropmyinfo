@@ -1,0 +1,22 @@
+#!/bin/sh
+# DropMyInfo 커밋 훅: 비밀정보 패턴 검사 + 파이썬 포맷 검사.
+# 설치: git config core.hooksPath scripts/hooks
+set -e
+files=$(git diff --cached --name-only --diff-filter=ACM)
+[ -z "$files" ] && exit 0
+
+pattern='(sk-[A-Za-z0-9_-]{20,}|-----BEGIN [A-Z ]*PRIVATE KEY-----|AKIA[0-9A-Z]{16}|ghp_[A-Za-z0-9]{36}|"refresh_token"\s*:\s*"[^"]{10,})'
+bad=0
+for f in $files; do
+  case "$f" in *.png|*.jpg|*.pdf|*.docx|*.xlsx|*.pptx|*lock.json|*.lock) continue;; esac
+  if git show ":$f" | grep -En "$pattern" >/dev/null 2>&1; then
+    echo "비밀정보로 보이는 값이 있습니다: $f"; bad=1
+  fi
+done
+[ $bad -ne 0 ] && exit 1
+
+if echo "$files" | grep -q '^services/py/.*\.py$'; then
+  UV=$(command -v uv || echo "$APPDATA/Python/Python311/Scripts/uv.exe")
+  (cd services/py && "$UV" run ruff format --check . >/dev/null) || { echo "ruff format을 실행하세요 (services/py)"; exit 1; }
+fi
+exit 0

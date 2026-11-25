@@ -1,0 +1,92 @@
+[project]
+name = "dropmyinfo"
+version = "0.1.0"
+description = "DropMyInfo 로컬 개인 검색 엔진 백엔드 (api + worker 공용 패키지)"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+  "fastapi>=0.115",
+  "uvicorn[standard]>=0.32",
+  "pydantic>=2.9",
+  "pydantic-settings>=2.6",
+  "sqlalchemy[asyncio]>=2.0.36",
+  "asyncpg>=0.30",
+  "alembic>=1.14",
+  "structlog>=24.4",
+  "dramatiq[redis]>=1.17",
+  "redis>=5.2",
+  "httpx>=0.28",
+]
+
+[project.scripts]
+dropmyinfo = "dropmyinfo.bootstrap.cli:main"
+
+[dependency-groups]
+dev = [
+  "pytest>=8.3",
+  "pytest-asyncio>=0.24",
+  "hypothesis>=6.120",
+  "ruff>=0.8",
+  "mypy>=1.13",
+  "import-linter>=2.1",
+]
+
+[build-system]
+requires = ["hatchling>=1.25"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/dropmyinfo"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+markers = [
+  "component: 실제 외부 경계(DB 등)가 필요한 테스트",
+  "integration: compose 전체가 필요한 테스트",
+]
+addopts = "-m 'not component and not integration'"
+
+[tool.ruff]
+line-length = 110
+target-version = "py312"
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "S", "SIM", "RUF"]
+ignore = ["S101", "RUF001", "RUF002", "RUF003"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["S", "B"]
+
+[tool.mypy]
+python_version = "3.12"
+strict = true
+mypy_path = "src"
+packages = ["dropmyinfo"]
+
+[tool.importlinter]
+root_package = "dropmyinfo"
+include_external_packages = true
+
+[[tool.importlinter.contracts]]
+name = "계층 의존 방향: bootstrap → adapters → application → domain"
+type = "layers"
+layers = [
+  "dropmyinfo.bootstrap",
+  "dropmyinfo.adapters",
+  "dropmyinfo.application",
+  "dropmyinfo.domain",
+]
+
+[[tool.importlinter.contracts]]
+name = "domain은 외부 프레임워크를 import하지 않는다"
+type = "forbidden"
+source_modules = ["dropmyinfo.domain"]
+forbidden_modules = ["fastapi", "sqlalchemy", "redis", "dramatiq", "httpx", "asyncpg", "structlog", "pydantic"]
+
+[[tool.importlinter.contracts]]
+name = "application은 어댑터 기술을 직접 import하지 않는다"
+type = "forbidden"
+source_modules = ["dropmyinfo.application"]
+forbidden_modules = ["fastapi", "sqlalchemy", "redis", "dramatiq", "httpx", "asyncpg"]

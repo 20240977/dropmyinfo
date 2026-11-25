@@ -1,0 +1,25 @@
+    :root {
+      --bg: #f4f6fb;
+      --surface: #ffffff;
+      --surface-2: #f0f3f9;
+      --surface-3: #e9edf6;
+      --sidebar: #101522;
+      --sidebar-2: #171e2e;
+      --text: #172033;
+      --muted: #69758c;
+      --faint: #929caf;
+      --line: #dce2ed;
+      --primary: #6558e8;
+      --primary-2: #4e43c7;
+      --blue: #4e78f5;
+      --green: #20a77c;
+      --orange: #ef8c3c;
+      --purple: #aa5fd6;
+      --red: #d64b5d;
+      --yellow: #d99a16;
+      --shadow: 0 14px 40px rgba(33, 43, 70, .10);
+      --radius: 16px;
+      --sidebar-w: 236px;
+      --topbar-h: 64px;
+      font-family: Inter, Pretendard, "Noto Sans KR", "Segoe UI", sans-serif;
+    }

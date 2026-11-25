@@ -1,0 +1,29 @@
+# 파이썬
+__pycache__/
+*.pyc
+.venv/
+.mypy_cache/
+.pytest_cache/
+.ruff_cache/
+.hypothesis/
+dist/
+build/
+*.egg-info/
+
+# 노드
+node_modules/
+apps/web/dist/
+playwright-report/
+test-results/
+
+# 실행 환경 (비밀값·로컬 경로 포함)
+deploy/.env
+*.key
+*.enc
+
+# 편집기·OS
+.vscode/
+.idea/
+Thumbs.db
+desktop.ini
+.DS_Store
