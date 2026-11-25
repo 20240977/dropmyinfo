@@ -1,0 +1,103 @@
+# DropMyInfo Docker Compose (구현설계서 4장)
+# - 호스트에 공개하는 포트는 127.0.0.1 바인딩만 (NFR-SEC-001)
+# - 영구 데이터는 ${DMI_DATA_ROOT} 아래 bind mount만, named volume 금지 (LOC-004, LOC-005)
+# - 반드시 scripts\start.ps1로 실행한다 (사전 검사 후 .env 작성)
+name: dropmyinfo
+
+x-py: &py
+  image: dropmyinfo-py:${DMI_VERSION:-dev}
+  build: { context: ../services/py }
+  restart: unless-stopped
+  environment: &py-env
+    DMI_DATA_DIR: /data
+    DMI_DB_HOST: postgres
+    DMI_DB_NAME: dropmyinfo
+    DMI_DB_USER: dropmyinfo
+    DMI_DB_PASSWORD_FILE: /data/config/db-password
+    DMI_REDIS_URL: redis://redis:6379/0
+    DMI_WORKER_CONCURRENCY: ${DMI_WORKER_CONCURRENCY:-2}
+  volumes:
+    - ${DMI_DATA_ROOT:?start.ps1로 실행하세요}/config:/data/config
+    - ${DMI_DATA_ROOT}/originals:/data/originals
+    - ${DMI_DATA_ROOT}/normalized:/data/normalized
+    - ${DMI_DATA_ROOT}/previews:/data/previews
+    - ${DMI_DATA_ROOT}/uploads:/data/uploads
+    - ${DMI_DATA_ROOT}/backups:/data/backups
+    - ${DMI_DATA_ROOT}/logs:/data/logs
+
+services:
+  web:
+    image: dropmyinfo-web:${DMI_VERSION:-dev}
+    build: { context: ../apps/web }
+    restart: unless-stopped
+    ports: ["127.0.0.1:17831:8080"]
+    depends_on: [api]
+    networks: [frontend]
+    mem_limit: 128m
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8080/"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+
+  api:
+    <<: *py
+    command: ["dropmyinfo", "serve"]
+    networks: [frontend, backend]
+    mem_limit: 512m
+    depends_on:
+      postgres: { condition: service_healthy }
+      redis: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8000/api/v1/system/health', timeout=2).status==200 else 1)"]
+      interval: 10s
+      timeout: 3s
+      retries: 10
+
+  worker:
+    <<: *py
+    command: ["dropmyinfo", "work"]
+    networks: [backend, egress]
+    mem_limit: 1536m
+    depends_on:
+      postgres: { condition: service_healthy }
+      redis: { condition: service_healthy }
+
+  postgres:
+    image: pgvector/pgvector:0.8.0-pg16
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: dropmyinfo
+      POSTGRES_USER: dropmyinfo
+      POSTGRES_PASSWORD_FILE: /run/dmi/db-password
+      PGDATA: /var/lib/postgresql/data/pgdata
+    volumes:
+      - ${DMI_DATA_ROOT}/postgres:/var/lib/postgresql/data
+      - ${DMI_DATA_ROOT}/config/db-password:/run/dmi/db-password:ro
+    networks: [backend]
+    mem_limit: 1g
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U dropmyinfo -d dropmyinfo"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  redis:
+    image: redis:7.4.1-alpine
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes", "--save", ""]
+    volumes:
+      - ${DMI_DATA_ROOT}/redis:/data
+    networks: [backend]
+    mem_limit: 256m
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+networks:
+  frontend: {}
+  backend:
+    internal: true
+  egress: {}

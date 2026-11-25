@@ -24,6 +24,13 @@ function Initialize-DmiDataRoot {
             & icacls $keyFile /inheritance:r /grant:r "$($env:USERNAME):(R,W)" | Out-Null
         }
     }
+    $dbPassword = Join-Path $Root 'config\db-password'
+    if (-not (Test-Path -LiteralPath $dbPassword)) {
+        $bytes = New-Object byte[] 24
+        [Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($bytes)
+        $pw = ([Convert]::ToBase64String($bytes) -replace '[+/=]', 'x')
+        [IO.File]::WriteAllText($dbPassword, $pw, [Text.UTF8Encoding]::new($false))
+    }
     return (Get-Content -LiteralPath $install -Raw -Encoding utf8 | ConvertFrom-Json)
 }
 
