@@ -2,20 +2,52 @@
 
 from __future__ import annotations
 
-from dropmyinfo.adapters.inbound.http.context import AppContext
+from dropmyinfo.adapters.inbound.http.context import AppContext, utc_now
+from dropmyinfo.adapters.outbound.blobstore.filesystem import FileSystemBlobStore
+from dropmyinfo.adapters.outbound.filetype import MagicFileTypeDetector
 from dropmyinfo.adapters.outbound.postgres.db import PgInstallationRepository, make_engine
+from dropmyinfo.adapters.outbound.postgres.ingest_repo import PgIngestRepository
 from dropmyinfo.adapters.outbound.postgres.read_models import ReadModels
 from dropmyinfo.application.gate_service import GateService
+from dropmyinfo.application.ports.ingest import JobQueue
+from dropmyinfo.application.upload_service import UploadService
 from dropmyinfo.bootstrap.settings import Settings
 
 
-def build_context(settings: Settings) -> AppContext:
+def make_job_queue(settings: Settings) -> JobQueue:
+    from dropmyinfo.adapters.inbound.worker.broker import broker
+    from dropmyinfo.adapters.outbound.redis.job_queue import DramatiqJobQueue
+
+    return DramatiqJobQueue(broker)
+
+
+def build_context(settings: Settings, job_queue: JobQueue | None = None) -> AppContext:
     engine = make_engine(settings.sqlalchemy_url())
     gate = GateService(settings.config_dir, settings.data_dir / "originals", PgInstallationRepository(engine))
+    blobs = FileSystemBlobStore(settings.data_dir)
+    ingest_repo = PgIngestRepository(engine)
+    queue = job_queue or make_job_queue(settings)
+    uploads = UploadService(
+        ingest_repo,
+        blobs,
+        queue,
+        MagicFileTypeDetector(),
+        settings.data_dir / "uploads",
+        settings.max_file_bytes,
+        utc_now,
+    )
     hosts = tuple(settings.allowed_hosts)
     return AppContext(
         gate=gate,
         allowed_hosts=hosts,
         allowed_origins=tuple(f"http://{h}" for h in hosts),
-        services={"engine": engine, "settings": settings, "read_models": ReadModels(engine)},
+        services={
+            "engine": engine,
+            "settings": settings,
+            "read_models": ReadModels(engine),
+            "blobs": blobs,
+            "ingest_repo": ingest_repo,
+            "uploads": uploads,
+            "job_queue": queue,
+        },
     )

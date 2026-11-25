@@ -15,6 +15,8 @@ dependencies = [
   "dramatiq[redis]>=1.17",
   "redis>=5.2",
   "httpx>=0.28",
+  "puremagic>=1.28",
+  "python-multipart>=0.0.20",
 ]
 
 [project.scripts]
