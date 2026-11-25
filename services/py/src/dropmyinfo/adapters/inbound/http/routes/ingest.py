@@ -135,3 +135,32 @@ async def upload_part(request: Request, upload_id: UUID, part: int) -> dict[str,
 @router.post("/uploads/{upload_id}/complete")
 async def complete_upload(request: Request, upload_id: UUID) -> dict[str, Any]:
     return await _guard(_svc(request).complete(upload_id))
+
+
+class LinkFile(BaseModel):
+    relative_path: str = Field(max_length=1024)
+    sha256: str = Field(pattern=SHA)
+
+
+class LinksIn(BaseModel):
+    source_id: UUID
+    files: list[LinkFile] = Field(max_length=500)
+
+
+@router.post("/ingest/links")
+async def link_existing(request: Request, body: LinksIn) -> dict[str, int]:
+    linked = await _svc(request).link_existing(
+        body.source_id, [(f.relative_path, f.sha256) for f in body.files]
+    )
+    return {"linked": linked}
+
+
+class SeenIn(BaseModel):
+    relative_paths: list[str] = Field(max_length=10000)
+
+
+@router.post("/sources/{source_id}/seen")
+async def source_seen(request: Request, source_id: UUID, body: SeenIn) -> dict[str, int]:
+    ctx = request.app.state.ctx
+    missing = await ctx.service("ingest_repo").mark_seen(source_id, body.relative_paths, ctx.clock())
+    return {"missing": missing}

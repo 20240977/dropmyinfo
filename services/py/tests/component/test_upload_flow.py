@@ -227,3 +227,43 @@ async def test_zero_byte_file(env: Env) -> None:
     r = await upload(env, b"", "empty.txt")
     assert r.status_code == 200
     assert await env.scalar("SELECT size_bytes FROM blobs") == 0
+
+
+async def test_link_existing_adds_source_without_upload(env: Env) -> None:
+    data = b"shared content"
+    first = (await upload(env, data, "a.txt")).json()
+    src = (await env.client.post("/api/v1/sources", json={"display_name": "두번째 폴더"}, headers=H)).json()
+    sha = hashlib.sha256(data).hexdigest()
+    r = await env.client.post(
+        "/api/v1/ingest/links",
+        json={
+            "source_id": src["id"],
+            "files": [
+                {"relative_path": "sub/a.txt", "sha256": sha},
+                {"relative_path": "x.txt", "sha256": "d" * 64},
+            ],
+        },
+        headers=H,
+    )
+    assert r.json() == {"linked": 1}
+    assert (
+        await env.scalar("SELECT relative_path FROM item_sources WHERE item_id = :i", i=first["item_id"])
+        == "sub/a.txt"
+    )
+
+
+async def test_rescan_marks_missing_paths(env: Env) -> None:
+    src = (await env.client.post("/api/v1/sources", json={"display_name": "폴더"}, headers=H)).json()
+    await upload(env, b"one", "a.txt", relative_path="a.txt", source_id=src["id"])
+    await upload(env, b"two", "b.txt", relative_path="b.txt", source_id=src["id"])
+    r = await env.client.post(
+        f"/api/v1/sources/{src['id']}/seen", json={"relative_paths": ["a.txt"]}, headers=H
+    )
+    assert r.json() == {"missing": 1}
+    assert await env.scalar("SELECT count(*) FROM item_sources WHERE missing_at IS NOT NULL") == 1
+    assert await env.scalar("SELECT count(*) FROM items") == 2
+    r = await env.client.post(
+        f"/api/v1/sources/{src['id']}/seen", json={"relative_paths": ["a.txt", "b.txt"]}, headers=H
+    )
+    assert r.json() == {"missing": 0}
+    assert await env.scalar("SELECT count(*) FROM item_sources WHERE missing_at IS NOT NULL") == 0

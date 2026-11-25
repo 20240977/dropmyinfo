@@ -100,6 +100,22 @@ class UploadService:
                 out.append({**base, "result": "new"})
         return out
 
+    async def link_existing(self, source_id: UUID, entries: list[tuple[str, str]]) -> int:
+        """이미 저장된 내용의 파일은 다시 올리지 않고 이 연결 폴더 출처만 기록한다."""
+        shas = [sha.lower() for _, sha in entries]
+        matches = await self._repo.find_by_sha(shas, source_id, {})
+        now = self._clock()
+        linked = 0
+        for path, sha in entries:
+            m = matches.get(sha.lower())
+            if m is None:
+                continue
+            await self._repo.add_item_source(
+                m.item_id, source_id, safe_relative_path(path) or path, None, now
+            )
+            linked += 1
+        return linked
+
     # ── 업로드 ───────────────────────────────────────────────────
     async def create(
         self,

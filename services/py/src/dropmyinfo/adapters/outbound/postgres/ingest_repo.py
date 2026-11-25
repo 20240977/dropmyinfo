@@ -255,3 +255,22 @@ class PgIngestRepository:
                 text("SELECT id FROM uploads WHERE state = 'open' AND expires_at < :now"), {"now": now}
             )
             return [r.id for r in rows]
+
+    async def mark_seen(self, source_id: UUID, relative_paths: list[str], now: datetime) -> int:
+        """다시 스캔: 이번에 보이지 않은 출처 경로에 missing_at을 기록한다. 내부 복사본은 그대로 둔다."""
+        async with self._engine.begin() as conn:
+            await conn.execute(
+                text(
+                    "UPDATE item_sources SET missing_at = NULL "
+                    "WHERE source_id = :src AND relative_path = ANY(:paths)"
+                ),
+                {"src": source_id, "paths": relative_paths},
+            )
+            res = await conn.execute(
+                text(
+                    "UPDATE item_sources SET missing_at = :now WHERE source_id = :src AND missing_at IS NULL "
+                    "AND NOT (relative_path = ANY(:paths))"
+                ),
+                {"src": source_id, "paths": relative_paths, "now": now},
+            )
+            return int(res.rowcount or 0)
