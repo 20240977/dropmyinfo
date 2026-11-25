@@ -90,3 +90,12 @@ name = "application은 어댑터 기술을 직접 import하지 않는다"
 type = "forbidden"
 source_modules = ["dropmyinfo.application"]
 forbidden_modules = ["fastapi", "sqlalchemy", "redis", "dramatiq", "httpx", "asyncpg"]
+
+[[tool.mypy.overrides]]
+# 타입 정보가 없는 외부 라이브러리 경계
+module = ["dramatiq", "dramatiq.*"]
+ignore_missing_imports = true
+
+[[tool.mypy.overrides]]
+module = ["dropmyinfo.adapters.inbound.worker.*", "dropmyinfo.bootstrap.worker"]
+disallow_untyped_calls = false
