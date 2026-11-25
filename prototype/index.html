@@ -1,0 +1,904 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>DropMyInfo — Interactive Prototype</title>
+  <style>
+    :root {
+      --bg: #f4f6fb;
+      --surface: #ffffff;
+      --surface-2: #f0f3f9;
+      --surface-3: #e9edf6;
+      --sidebar: #101522;
+      --sidebar-2: #171e2e;
+      --text: #172033;
+      --muted: #69758c;
+      --faint: #929caf;
+      --line: #dce2ed;
+      --primary: #6558e8;
+      --primary-2: #4e43c7;
+      --blue: #4e78f5;
+      --green: #20a77c;
+      --orange: #ef8c3c;
+      --purple: #aa5fd6;
+      --red: #d64b5d;
+      --yellow: #d99a16;
+      --shadow: 0 14px 40px rgba(33, 43, 70, .10);
+      --radius: 16px;
+      --sidebar-w: 236px;
+      --topbar-h: 64px;
+      font-family: Inter, Pretendard, "Noto Sans KR", "Segoe UI", sans-serif;
+    }
+    * { box-sizing: border-box; }
+    html, body { margin: 0; min-height: 100%; background: var(--bg); color: var(--text); }
+    body { font-size: 16px; line-height: 1.5; overflow-x: hidden; }
+    button, input, select, textarea { font: inherit; }
+    button { cursor: pointer; }
+    button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible, [tabindex]:focus-visible {
+      outline: 3px solid rgba(101, 88, 232, .32); outline-offset: 2px;
+    }
+    .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0,0,0,0); white-space: nowrap; }
+    .app { min-height: 100vh; }
+    .topbar {
+      position: fixed; inset: 0 0 auto 0; z-index: 40; height: var(--topbar-h);
+      display: grid; grid-template-columns: var(--sidebar-w) minmax(320px, 680px) 1fr;
+      align-items: center; gap: 18px; padding: 0 20px 0 16px;
+      background: rgba(255,255,255,.92); backdrop-filter: blur(18px); border-bottom: 1px solid var(--line);
+    }
+    .brand { display: flex; align-items: center; gap: 11px; color: var(--text); font-weight: 760; letter-spacing: -.02em; }
+    .brand-mark { width: 34px; height: 34px; border-radius: 11px; display: grid; place-items: center; color: white; background: linear-gradient(135deg, #7a67f4, #477eea); box-shadow: 0 7px 18px rgba(83,73,213,.28); }
+    .global-search { height: 42px; display: flex; align-items: center; gap: 10px; padding: 0 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface-2); }
+    .global-search:focus-within { border-color: var(--primary); box-shadow: 0 0 0 3px rgba(101,88,232,.12); background: var(--surface); }
+    .global-search input { flex: 1; min-width: 0; border: 0; outline: 0; background: transparent; color: var(--text); }
+    .global-search kbd { border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 6px; padding: 2px 7px; color: var(--muted); background: var(--surface); font-size: .75rem; }
+    .top-actions { justify-self: end; display: flex; align-items: center; gap: 8px; }
+    .icon-btn, .ghost-btn, .primary-btn, .danger-btn, .soft-btn {
+      border: 0; border-radius: 10px; min-height: 38px; padding: 0 13px; display: inline-flex; align-items: center; justify-content: center; gap: 8px; font-weight: 650;
+    }
+    .icon-btn { width: 40px; padding: 0; background: transparent; color: var(--muted); }
+    .icon-btn:hover { background: var(--surface-2); color: var(--text); }
+    .ghost-btn { background: transparent; color: var(--muted); }
+    .ghost-btn:hover { background: var(--surface-2); color: var(--text); }
+    .soft-btn { background: var(--surface-2); color: var(--text); border: 1px solid var(--line); }
+    .soft-btn:hover { background: var(--surface-3); }
+    .primary-btn { background: var(--primary); color: white; box-shadow: 0 7px 16px rgba(101,88,232,.20); }
+    .primary-btn:hover { background: var(--primary-2); }
+    .danger-btn { background: var(--red); color: white; }
+    .status-orb { position: relative; }
+    .status-orb::after { content: ''; position: absolute; right: 7px; top: 7px; width: 7px; height: 7px; border-radius: 50%; background: var(--orange); border: 2px solid var(--surface); }
+    .avatar { width: 36px; height: 36px; border-radius: 50%; display: grid; place-items: center; background: #265fbd; color: white; font-weight: 750; }
+    .sidebar {
+      position: fixed; z-index: 35; left: 0; top: var(--topbar-h); bottom: 0; width: var(--sidebar-w);
+      display: flex; flex-direction: column; padding: 14px 11px 16px; background: var(--sidebar); color: #c8d0e1; overflow-y: auto;
+    }
+    .nav-group { display: grid; gap: 4px; }
+    .nav-item { width: 100%; min-height: 42px; border: 0; border-radius: 10px; padding: 0 12px; display: grid; grid-template-columns: 24px 1fr auto; gap: 9px; align-items: center; text-align: left; color: #9facbf; background: transparent; }
+    .nav-item:hover { background: var(--sidebar-2); color: white; }
+    .nav-item.active { color: white; background: linear-gradient(90deg, rgba(111,96,241,.28), rgba(78,120,245,.13)); box-shadow: inset 3px 0 #7e71f5; }
+    .nav-icon { font-size: 1rem; text-align: center; }
+    .badge { min-width: 21px; height: 20px; padding: 0 6px; border-radius: 10px; display: inline-grid; place-items: center; background: rgba(255,255,255,.12); color: #dfe5f2; font-size: .72rem; }
+    .nav-section-label { margin: 20px 12px 7px; font-size: .72rem; color: #69758c; text-transform: uppercase; letter-spacing: .12em; }
+    .sidebar-bottom { margin-top: auto; display: grid; gap: 9px; }
+    .local-card { padding: 12px; border-radius: 12px; background: #171f30; color: #aab6ca; font-size: .8rem; }
+    .local-card strong { display: block; margin-bottom: 5px; color: white; font-size: .86rem; }
+    .storage-bar { height: 5px; margin: 9px 0 6px; overflow: hidden; border-radius: 3px; background: #2a3448; }
+    .storage-bar span { display: block; width: 36%; height: 100%; background: linear-gradient(90deg, #7666f1, #4f8ce7); }
+    .main { margin-left: var(--sidebar-w); padding-top: var(--topbar-h); min-height: 100vh; }
+    .page { padding: 28px 30px 48px; max-width: 1500px; margin: 0 auto; }
+    .page.wide { max-width: none; padding: 20px 22px 30px; }
+    .page-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 18px; margin-bottom: 24px; }
+    .page-head h1 { margin: 0; font-size: clamp(1.55rem, 2vw, 2rem); line-height: 1.18; letter-spacing: -.035em; }
+    .page-head p { margin: 7px 0 0; color: var(--muted); }
+    .head-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+    .section-title { margin: 0; font-size: 1.08rem; letter-spacing: -.015em; }
+    .section-sub { margin: 5px 0 0; color: var(--muted); font-size: .88rem; }
+    .card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: 0 2px 8px rgba(35,44,68,.025); }
+    .home-search { padding: 26px; border-radius: 20px; background: radial-gradient(circle at 80% -20%, rgba(122,103,244,.20), transparent 38%), linear-gradient(135deg, #fff, #f7f8ff); border: 1px solid #dde1f2; box-shadow: var(--shadow); }
+    .home-search h1 { max-width: 760px; margin: 0 0 18px; font-size: clamp(1.65rem, 3vw, 2.5rem); letter-spacing: -.045em; line-height: 1.15; }
+    .hero-query { min-height: 58px; display: flex; align-items: center; gap: 12px; padding: 0 10px 0 18px; border-radius: 15px; color-scheme: light; background: #fff; border: 1px solid #d9def0; box-shadow: 0 12px 34px rgba(45,52,95,.10); }
+    .hero-query input { flex: 1; min-width: 0; border: 0; outline: 0; font-size: 1.02rem; color: #172033; background: #fff; caret-color: var(--primary); }
+    .hero-query input::placeholder { color: #8a93a3; opacity: 1; }
+    .hero-query .primary-btn { min-height: 42px; }
+    .quick-chips { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
+    .chip { border: 1px solid var(--line); border-radius: 999px; background: var(--surface); color: var(--muted); padding: 7px 11px; font-size: .83rem; }
+    button.chip:hover, button.chip.active { border-color: rgba(101,88,232,.45); background: rgba(101,88,232,.08); color: var(--primary-2); }
+    .dropzone { min-height: 148px; display: grid; place-items: center; text-align: center; padding: 25px; border: 2px dashed #c7cde0; border-radius: var(--radius); background: rgba(255,255,255,.55); transition: .18s ease; }
+    .dropzone.drag { border-color: var(--primary); background: rgba(101,88,232,.07); transform: translateY(-2px); }
+    .dropzone strong { display: block; margin-top: 8px; font-size: 1rem; }
+    .dropzone p { margin: 5px 0 13px; color: var(--muted); font-size: .86rem; }
+    .drop-icon { width: 42px; height: 42px; display: grid; place-items: center; border-radius: 13px; background: rgba(101,88,232,.11); color: var(--primary); font-size: 1.3rem; }
+    .home-grid { display: grid; grid-template-columns: minmax(0, 1.7fr) minmax(290px, .7fr); gap: 18px; margin-top: 18px; }
+    .panel { padding: 19px; }
+    .panel-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 14px; }
+    .text-link { border: 0; background: transparent; color: var(--primary); font-weight: 650; padding: 3px; }
+    .list { display: grid; }
+    .item-row { display: grid; grid-template-columns: auto minmax(0,1fr) auto; gap: 12px; align-items: center; padding: 12px 4px; border-top: 1px solid var(--line); }
+    .item-row:first-child { border-top: 0; }
+    .item-row.clickable { cursor: pointer; border-radius: 10px; padding-inline: 8px; }
+    .item-row.clickable:hover { background: var(--surface-2); }
+    .file-thumb { width: 42px; height: 48px; flex: none; border-radius: 9px; display: grid; place-items: center; background: #edf0fb; color: var(--primary); font-weight: 800; font-size: .68rem; border: 1px solid #dfe4f2; }
+    .file-thumb.image { background: #e9f6f2; color: var(--green); }
+    .file-thumb.sheet { background: #edf7ee; color: #287e4b; }
+    .file-thumb.web { background: #edf4fd; color: var(--blue); }
+    .item-main { min-width: 0; }
+    .item-title { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 720; font-size: .92rem; }
+    .item-meta { display: flex; flex-wrap: wrap; gap: 4px 9px; margin-top: 4px; color: var(--muted); font-size: .77rem; }
+    .domain-dot { width: 7px; height: 7px; border-radius: 50%; display: inline-block; margin-right: 3px; background: var(--blue); }
+    .domain-dot.work { background: var(--orange); } .domain-dot.life { background: var(--green); } .domain-dot.idea { background: var(--purple); }
+    .state { display: inline-flex; align-items: center; gap: 5px; border-radius: 999px; padding: 4px 8px; font-size: .73rem; font-weight: 700; white-space: nowrap; background: #edf8f3; color: #13805d; }
+    .state.processing { background: #fff5e9; color: #b7631f; }
+    .state.partial { background: #fff8dd; color: #946c09; }
+    .state.failed { background: #fdecef; color: #b83447; }
+    .progress { height: 7px; overflow: hidden; border-radius: 4px; background: var(--surface-3); }
+    .progress span { display: block; height: 100%; background: linear-gradient(90deg, var(--primary), var(--blue)); border-radius: inherit; transition: width .3s ease; }
+    .job-card { padding: 13px 0; border-top: 1px solid var(--line); }
+    .job-card:first-child { border-top: 0; padding-top: 0; }
+    .job-top { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 7px; font-size: .84rem; }
+    .job-top strong { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+    .job-desc { margin-top: 7px; color: var(--muted); font-size: .77rem; }
+    .job-summary-grid { display: grid; grid-template-columns: repeat(4, minmax(0,1fr)); gap: 12px; margin-bottom: 18px; }
+    .job-summary { padding: 16px; }
+    .job-summary span { display: block; color: var(--muted); font-size: .78rem; }
+    .job-summary strong { display: block; margin-top: 4px; font-size: 1.55rem; letter-spacing: -.04em; }
+    .job-summary small { display: block; margin-top: 4px; color: var(--faint); font-size: .72rem; }
+    .job-summary.attention { border-color: rgba(214,75,93,.28); background: linear-gradient(145deg,#fff,#fff7f8); }
+    .job-board { display: grid; gap: 13px; }
+    .pipeline-card { padding: 18px; }
+    .pipeline-card.failed { border-color: rgba(214,75,93,.32); }
+    .pipeline-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; }
+    .pipeline-title { display: flex; gap: 12px; min-width: 0; }
+    .pipeline-title h3 { margin: 0; font-size: .98rem; }
+    .pipeline-title p { margin: 4px 0 0; color: var(--muted); font-size: .79rem; }
+    .job-status { flex: none; display: inline-flex; align-items: center; gap: 6px; padding: 5px 9px; border-radius: 999px; font-size: .75rem; font-weight: 750; background: #edf8f3; color: #13805d; }
+    .job-status.processing { background: #fff5e9; color: #a85b1e; }
+    .job-status.failed { background: #fdecef; color: #b83447; }
+    .pipeline-progress-row { display: grid; grid-template-columns: minmax(0,1fr) auto; align-items: center; gap: 12px; margin: 15px 0 17px; }
+    .pipeline-progress-row strong { min-width: 42px; text-align: right; font-size: .82rem; }
+    .pipeline { display: grid; grid-template-columns: repeat(6, minmax(0,1fr)); gap: 0; }
+    .pipeline-step { position: relative; min-width: 0; padding-top: 27px; color: var(--faint); text-align: center; font-size: .72rem; }
+    .pipeline-step::before { content: ''; position: absolute; z-index: 2; top: 0; left: 50%; width: 17px; height: 17px; border: 3px solid var(--surface); border-radius: 50%; background: #cfd6e2; transform: translateX(-50%); box-shadow: 0 0 0 1px #cfd6e2; }
+    .pipeline-step::after { content: ''; position: absolute; top: 8px; left: -50%; width: 100%; height: 2px; background: #dfe4ec; }
+    .pipeline-step:first-child::after { display: none; }
+    .pipeline-step.done { color: #187c5c; font-weight: 700; }
+    .pipeline-step.done::before { content: '✓'; display: grid; place-items: center; color: white; border-color: var(--surface); background: var(--green); font-size: .64rem; }
+    .pipeline-step.done::after, .pipeline-step.current::after { background: var(--green); }
+    .pipeline-step.current { color: var(--primary-2); font-weight: 750; }
+    .pipeline-step.current::before { background: var(--primary); box-shadow: 0 0 0 4px rgba(101,88,232,.14); }
+    .pipeline-step.error { color: var(--red); font-weight: 750; }
+    .pipeline-step.error::before { content: '!'; display: grid; place-items: center; color: white; background: var(--red); font-size: .72rem; }
+    .job-error { margin-top: 16px; padding: 13px; display: flex; align-items: center; justify-content: space-between; gap: 14px; border-radius: 12px; background: #fff3f5; border: 1px solid #f2ccd3; }
+    .job-error strong { display: block; color: #9f2f40; font-size: .84rem; }
+    .job-error p { margin: 3px 0 0; color: #7d5860; font-size: .76rem; }
+    .job-complete { margin-top: 14px; display: flex; justify-content: flex-end; }
+    .knowledge-preview { position: relative; min-height: 190px; margin-top: 18px; overflow: hidden; border-radius: 18px; background: radial-gradient(circle at 40% 20%, #273659, #111726 68%); color: white; box-shadow: var(--shadow); }
+    .knowledge-copy { position: relative; z-index: 3; width: min(420px, 80%); padding: 25px; }
+    .knowledge-copy h2 { margin: 0 0 7px; font-size: 1.28rem; }
+    .knowledge-copy p { margin: 0 0 17px; color: #aeb9d0; }
+    .preview-nodes { position: absolute; inset: 0; opacity: .9; }
+    .preview-node { position: absolute; width: var(--s); height: var(--s); border-radius: 50%; left: var(--x); top: var(--y); background: var(--c); box-shadow: 0 0 0 7px color-mix(in srgb, var(--c) 16%, transparent), 0 0 30px color-mix(in srgb, var(--c) 45%, transparent); }
+    .preview-node::after { content: ''; position: absolute; width: 95px; height: 1px; left: 50%; top: 50%; transform: rotate(var(--r)); transform-origin: left; background: linear-gradient(90deg, rgba(156,172,211,.55), transparent); }
+    .toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+    .filter-tabs { display: flex; flex-wrap: wrap; gap: 5px; padding: 4px; border-radius: 12px; background: var(--surface-2); }
+    .filter-tab { min-height: 34px; border: 0; border-radius: 9px; padding: 0 11px; background: transparent; color: var(--muted); font-size: .84rem; font-weight: 650; }
+    .filter-tab.active { color: var(--text); background: var(--surface); box-shadow: 0 2px 8px rgba(25,35,60,.08); }
+    .data-table { width: 100%; border-collapse: collapse; }
+    .data-table th { padding: 10px 12px; text-align: left; color: var(--muted); font-size: .75rem; font-weight: 700; border-bottom: 1px solid var(--line); }
+    .data-table td { padding: 12px; border-bottom: 1px solid var(--line); vertical-align: middle; }
+    .data-table tbody tr { cursor: pointer; }
+    .data-table tbody tr:hover { background: var(--surface-2); }
+    .table-wrap { overflow-x: auto; }
+    .row-actions { display: flex; justify-content: flex-end; gap: 4px; }
+    .check { width: 18px; height: 18px; accent-color: var(--primary); }
+    .search-layout { display: grid; grid-template-columns: 235px minmax(0, 1fr) 330px; gap: 16px; align-items: start; }
+    .filter-panel, .preview-panel { position: sticky; top: calc(var(--topbar-h) + 18px); padding: 16px; }
+    .filter-block { padding: 13px 0; border-top: 1px solid var(--line); }
+    .filter-block:first-child { padding-top: 0; border-top: 0; }
+    .filter-block strong { display: block; margin-bottom: 9px; font-size: .82rem; }
+    .filter-option { display: flex; align-items: center; gap: 8px; padding: 5px 0; color: var(--muted); font-size: .82rem; }
+    .result-list { display: grid; gap: 10px; }
+    .result-card { padding: 17px; cursor: pointer; }
+    .result-card:hover, .result-card.selected { border-color: rgba(101,88,232,.48); box-shadow: 0 7px 24px rgba(45,52,95,.08); }
+    .result-top { display: flex; justify-content: space-between; gap: 14px; align-items: flex-start; }
+    .result-card h3 { margin: 0; font-size: 1rem; }
+    .snippet { margin: 11px 0 9px; color: #4d5b72; font-size: .89rem; line-height: 1.65; }
+    mark { border-radius: 3px; padding: 0 2px; color: inherit; background: #fff0a8; }
+    .location { color: var(--primary); font-size: .78rem; font-weight: 700; }
+    .tag-row { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 9px; }
+    .tag { border-radius: 999px; padding: 4px 8px; background: var(--surface-2); color: var(--muted); font-size: .71rem; }
+    .preview-visual { min-height: 180px; margin-bottom: 13px; display: grid; place-items: center; border-radius: 12px; background: linear-gradient(145deg, #f3f5fb, #e8edf7); border: 1px solid var(--line); overflow: hidden; }
+    .pdf-sheet { width: 70%; min-height: 145px; padding: 18px; background: white; box-shadow: 0 9px 25px rgba(42,51,78,.15); font-size: .62rem; color: #566077; }
+    .pdf-sheet h4 { margin: 0 0 9px; color: #1e2b42; font-size: .73rem; }
+    .fake-line { height: 4px; margin: 6px 0; border-radius: 2px; background: #dce1eb; }
+    .fake-line.accent { background: #fff0a8; width: 82%; }
+    .ask-shell { display: grid; grid-template-columns: minmax(0,1fr) 340px; gap: 18px; align-items: start; }
+    .answer { padding: 22px; }
+    .answer h2 { margin: 0 0 14px; font-size: 1.15rem; }
+    .answer p { margin: 0 0 15px; line-height: 1.78; }
+    .cite { border: 0; border-radius: 5px; padding: 2px 6px; vertical-align: super; background: rgba(101,88,232,.11); color: var(--primary); font-size: .72rem; font-weight: 800; }
+    .source-card { padding: 13px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); cursor: pointer; }
+    .source-card + .source-card { margin-top: 9px; }
+    .source-card:hover { border-color: var(--primary); }
+    .source-card strong { display: block; font-size: .85rem; }
+    .source-card p { margin: 5px 0; color: var(--muted); font-size: .78rem; }
+    .item-layout { display: grid; grid-template-columns: minmax(0,1fr) 385px; gap: 17px; min-height: calc(100vh - 180px); }
+    .viewer { min-height: 670px; overflow: hidden; display: flex; flex-direction: column; }
+    .viewer-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 13px; border-bottom: 1px solid var(--line); background: var(--surface-2); }
+    .viewer-tools { display: flex; gap: 5px; }
+    .viewer-body { flex: 1; display: grid; grid-template-columns: 92px minmax(0,1fr); background: #e7ebf2; }
+    .page-thumbs { padding: 10px; display: grid; align-content: start; gap: 9px; overflow-y: auto; border-right: 1px solid #cfd5df; }
+    .page-thumb { height: 82px; padding: 6px; border: 2px solid transparent; background: white; box-shadow: 0 4px 12px rgba(30,40,63,.09); font-size: .47rem; color: #a0a8b7; }
+    .page-thumb.active { border-color: var(--primary); }
+    .document-stage { padding: 28px; overflow: auto; }
+    .document-page { max-width: 720px; min-height: 850px; margin: 0 auto; padding: 55px 58px; background: white; color: #253148; box-shadow: 0 12px 35px rgba(24,33,53,.14); }
+    .document-page h2 { margin: 0 0 9px; font-size: 1.25rem; }
+    .document-page h3 { margin: 28px 0 8px; font-size: .95rem; }
+    .document-page p, .document-page li { font-size: .76rem; line-height: 1.8; }
+    .doc-highlight { background: #fff1a8; border-radius: 3px; padding: 1px 2px; }
+    .inspector { overflow: hidden; align-self: start; position: sticky; top: calc(var(--topbar-h) + 18px); }
+    .tabs { display: flex; gap: 2px; padding: 7px; overflow-x: auto; border-bottom: 1px solid var(--line); }
+    .tab { min-height: 34px; padding: 0 10px; border: 0; border-radius: 8px; background: transparent; color: var(--muted); font-size: .78rem; font-weight: 700; white-space: nowrap; }
+    .tab.active { color: var(--primary-2); background: rgba(101,88,232,.09); }
+    .inspector-body { padding: 18px; max-height: calc(100vh - 175px); overflow-y: auto; }
+    .summary-box { padding: 14px; border-radius: 12px; background: linear-gradient(135deg, rgba(101,88,232,.09), rgba(78,120,245,.06)); border: 1px solid rgba(101,88,232,.18); }
+    .summary-box p { margin: 7px 0 0; color: #46536a; font-size: .87rem; }
+    .field-list { display: grid; gap: 14px; margin-top: 18px; }
+    .field-label { display: flex; justify-content: space-between; gap: 10px; margin-bottom: 6px; color: var(--muted); font-size: .75rem; font-weight: 700; }
+    .field-value { font-size: .88rem; }
+    .ai-label { display: inline-flex; align-items: center; gap: 4px; color: var(--primary); font-size: .71rem; }
+    .notes { width: 100%; min-height: 190px; resize: vertical; border: 1px solid var(--line); border-radius: 10px; padding: 12px; background: var(--surface-2); color: var(--text); }
+    .note-editor-shell { flex: 1; display: flex; flex-direction: column; background: #f4f6fb; }
+    .note-editor-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 11px 14px; border-bottom: 1px solid var(--line); background: var(--surface); }
+    .note-editor-toolbar span { color: var(--muted); font-size: .78rem; }
+    .source-title-input { width: min(520px,100%); min-height: 36px; border: 1px solid transparent; border-radius: 8px; padding: 0 8px; background: transparent; color: var(--text); font-weight: 750; }
+    .source-title-input:hover, .source-title-input:focus { border-color: var(--line); background: var(--surface-2); outline: none; }
+    .source-note-editor { flex: 1; width: 100%; min-height: 610px; resize: none; border: 0; outline: 0; padding: 38px clamp(24px,6vw,72px); background: white; color: #253148; font-family: ui-monospace, "Cascadia Code", Consolas, monospace; font-size: .9rem; line-height: 1.8; }
+    .note-form-grid { display: grid; gap: 14px; }
+    .note-content-input { width: 100%; min-height: 260px; resize: vertical; border: 1px solid var(--line); border-radius: 11px; padding: 13px; background: var(--surface); color: var(--text); line-height: 1.7; }
+    .explore-shell { height: calc(100vh - var(--topbar-h) - 40px); min-height: 640px; display: grid; grid-template-columns: 220px minmax(0,1fr) 330px; border-radius: 18px; overflow: hidden; background: #0e1421; color: #eef3ff; box-shadow: var(--shadow); }
+    .explore-side { padding: 16px; background: #121a29; border-right: 1px solid #263147; overflow-y: auto; }
+    .explore-side.right { border-right: 0; border-left: 1px solid #263147; }
+    .explore-side h2 { margin: 0 0 5px; font-size: 1rem; }
+    .explore-side p { margin: 0 0 16px; color: #95a1b7; font-size: .79rem; }
+    .cluster-btn { width: 100%; min-height: 40px; margin-bottom: 5px; display: grid; grid-template-columns: 12px 1fr auto; align-items: center; gap: 8px; border: 0; border-radius: 9px; padding: 0 10px; text-align: left; background: transparent; color: #9eabc1; }
+    .cluster-btn:hover, .cluster-btn.active { color: white; background: #1c2638; }
+    .cluster-dot { width: 9px; height: 9px; border-radius: 50%; background: var(--blue); }
+    .cluster-btn:nth-child(3) .cluster-dot { background: var(--orange); }.cluster-btn:nth-child(4) .cluster-dot { background: var(--green); }.cluster-btn:nth-child(5) .cluster-dot { background: var(--purple); }
+    .explore-canvas { position: relative; min-width: 0; overflow: hidden; background: radial-gradient(circle at 50% 44%, #1a2945, #0b101b 68%); }
+    #three-canvas, #fallback-canvas { width: 100%; height: 100%; display: block; }
+    .cluster-label-layer { position: absolute; z-index: 2; inset: 0; overflow: hidden; pointer-events: none; }
+    .cluster-topic-label {
+      position: absolute; width: max-content; min-width: 146px; max-width: 190px; min-height: 58px;
+      padding: 10px 14px; border: 1px solid rgba(211, 218, 232, .92); border-radius: 14px;
+      background: rgba(255,255,255,.95); color: #1c2638; text-align: left; pointer-events: auto;
+      box-shadow: 0 12px 30px rgba(2, 8, 22, .28); backdrop-filter: blur(12px);
+      transform: translate(-50%, -100%); transition: border-color .16s ease, box-shadow .16s ease, opacity .16s ease;
+    }
+    .cluster-topic-label::after { content: ''; position: absolute; left: 50%; top: 100%; width: 1px; height: 20px; background: linear-gradient(rgba(255,255,255,.8), rgba(255,255,255,.1)); }
+    .cluster-topic-label:hover, .cluster-topic-label:focus-visible { border-color: #8173f4; box-shadow: 0 14px 34px rgba(28, 20, 95, .34); }
+    .cluster-topic-label.active { border-color: #7869ef; box-shadow: 0 0 0 3px rgba(120,105,239,.20), 0 14px 34px rgba(28,20,95,.34); }
+    .cluster-topic-label strong { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: .88rem; letter-spacing: -.01em; }
+    .cluster-topic-label small { display: block; margin-top: 3px; color: #718097; font-size: .73rem; font-weight: 650; }
+    .cluster-topic-label .label-swatch { position: absolute; left: 50%; bottom: -27px; width: 8px; height: 8px; border: 2px solid rgba(255,255,255,.9); border-radius: 50%; background: var(--cluster-color); transform: translateX(-50%); box-shadow: 0 0 12px var(--cluster-color); }
+    .explore-top { position: absolute; z-index: 3; left: 14px; right: 14px; top: 12px; display: flex; justify-content: space-between; gap: 10px; pointer-events: none; }
+    .explore-top > * { pointer-events: auto; }
+    .explore-query { width: min(420px, 62%); height: 40px; display: flex; align-items: center; gap: 8px; padding: 0 12px; border-radius: 10px; background: rgba(20,28,44,.86); border: 1px solid #34415a; backdrop-filter: blur(12px); }
+    .explore-query input { flex: 1; min-width: 0; border: 0; outline: 0; background: transparent; color: white; }
+    .mode-switch { padding: 4px; border-radius: 10px; background: rgba(20,28,44,.88); border: 1px solid #34415a; display: flex; }
+    .mode-switch button { min-height: 30px; border: 0; border-radius: 7px; padding: 0 10px; background: transparent; color: #94a0b4; font-weight: 700; }
+    .mode-switch button.active { color: white; background: #394560; }
+    .explore-hint { position: absolute; left: 50%; bottom: 14px; transform: translateX(-50%); padding: 7px 12px; border-radius: 9px; background: rgba(16,23,36,.78); border: 1px solid #2a3650; color: #9eabc0; font-size: .74rem; backdrop-filter: blur(10px); white-space: nowrap; }
+    .node-info { display: grid; gap: 12px; }
+    .node-hero { padding: 14px; border-radius: 13px; background: #1a2436; }
+    .node-type { color: #8f9bb2; font-size: .7rem; text-transform: uppercase; letter-spacing: .1em; }
+    .node-hero h3 { margin: 5px 0; font-size: 1.1rem; }
+    .node-hero p { margin: 0; }
+    .connection { padding: 9px 0; border-top: 1px solid #29344a; font-size: .8rem; color: #b6c0d1; }
+    .connection span { display: block; margin-top: 3px; color: #77849b; font-size: .72rem; }
+    .settings-layout { display: grid; grid-template-columns: 230px minmax(0,1fr); gap: 18px; }
+    .settings-nav { padding: 9px; align-self: start; position: sticky; top: calc(var(--topbar-h) + 18px); }
+    .settings-nav button { width: 100%; min-height: 40px; border: 0; border-radius: 9px; padding: 0 11px; text-align: left; background: transparent; color: var(--muted); }
+    .settings-nav button.active { color: var(--primary-2); background: rgba(101,88,232,.09); font-weight: 700; }
+    .settings-content { padding: 21px; }
+    .settings-section { padding: 20px 0; border-top: 1px solid var(--line); }
+    .settings-section:first-child { padding-top: 0; border-top: 0; }
+    .settings-section h3 { margin: 0 0 6px; font-size: 1rem; }
+    .settings-section > p { margin: 0 0 15px; color: var(--muted); font-size: .84rem; }
+    .form-row { display: grid; grid-template-columns: minmax(0,1fr) auto; gap: 10px; align-items: end; }
+    .field { display: grid; gap: 6px; }
+    .field label { color: var(--muted); font-size: .78rem; font-weight: 700; }
+    .input, .select { width: 100%; min-height: 42px; border: 1px solid var(--line); border-radius: 10px; padding: 0 11px; background: var(--surface); color: var(--text); }
+    .input.error { border-color: var(--red); box-shadow: 0 0 0 3px rgba(214,75,93,.11); }
+    .form-message { margin-top: 8px; padding: 10px 12px; border-radius: 9px; font-size: .82rem; }
+    .form-message.success { background: #eaf8f2; color: #147657; }.form-message.error { background: #fdecef; color: #a52d3e; }
+    .toggle-row { display: flex; justify-content: space-between; gap: 20px; align-items: center; padding: 12px 0; border-top: 1px solid var(--line); }
+    .toggle-row:first-of-type { border-top: 0; }
+    .toggle-copy strong { display: block; font-size: .88rem; }.toggle-copy span { color: var(--muted); font-size: .78rem; }
+    .switch { width: 44px; height: 24px; flex: none; position: relative; border: 0; border-radius: 12px; background: #cbd2de; }
+    .switch::after { content: ''; position: absolute; width: 18px; height: 18px; left: 3px; top: 3px; border-radius: 50%; background: white; box-shadow: 0 2px 5px rgba(0,0,0,.18); transition: .18s; }
+    .switch.on { background: var(--primary); }.switch.on::after { transform: translateX(20px); }
+    .empty { padding: 55px 24px; text-align: center; color: var(--muted); }
+    .empty-icon { width: 54px; height: 54px; margin: 0 auto 13px; border-radius: 17px; display: grid; place-items: center; background: var(--surface-2); color: var(--primary); font-size: 1.5rem; }
+    .empty h2 { margin: 0 0 6px; color: var(--text); font-size: 1.1rem; }
+    .empty p { max-width: 460px; margin: 0 auto 16px; }
+    .toast-stack { position: fixed; z-index: 100; right: 18px; bottom: 18px; width: min(380px, calc(100vw - 36px)); display: grid; gap: 8px; }
+    .toast { padding: 13px 14px; display: grid; grid-template-columns: auto 1fr auto; gap: 10px; align-items: start; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); box-shadow: var(--shadow); animation: toastIn .2s ease-out; }
+    .toast strong { display: block; font-size: .85rem; }.toast p { margin: 2px 0 0; color: var(--muted); font-size: .78rem; }
+    @keyframes toastIn { from { opacity: 0; transform: translateY(8px); } }
+    .modal-backdrop { position: fixed; z-index: 80; inset: 0; display: grid; place-items: center; padding: 18px; background: rgba(13,18,29,.54); backdrop-filter: blur(5px); }
+    .modal { width: min(600px, 100%); max-height: min(820px, calc(100vh - 36px)); overflow-y: auto; padding: 22px; border-radius: 18px; background: var(--surface); box-shadow: 0 25px 80px rgba(10,17,31,.28); }
+    .modal h2 { margin: 0 0 7px; font-size: 1.3rem; }.modal > p { margin: 0 0 18px; color: var(--muted); }
+    .modal-actions { margin-top: 20px; display: flex; justify-content: flex-end; gap: 8px; }
+    .setup-steps { display: flex; gap: 7px; margin-bottom: 18px; }
+    .setup-step { flex: 1; height: 5px; border-radius: 3px; background: var(--surface-3); }.setup-step.done { background: var(--primary); }
+    .check-list { display: grid; gap: 9px; margin: 14px 0; }
+    .check-item { display: flex; align-items: center; gap: 9px; padding: 10px; border-radius: 9px; background: var(--surface-2); font-size: .84rem; }
+    .setup-note { padding: 13px; border-radius: 11px; background: #fff6e8; color: #8b571f; font-size: .82rem; }
+    .mobile-menu { display: none; }
+    @media (max-width: 1180px) {
+      :root { --sidebar-w: 72px; }
+      .brand strong, .nav-item .nav-label, .nav-section-label, .sidebar .local-card, .nav-item .badge { display: none; }
+      .topbar { grid-template-columns: var(--sidebar-w) minmax(280px, 620px) 1fr; }
+      .brand { justify-content: center; }
+      .nav-item { grid-template-columns: 1fr; justify-items: center; padding: 0; }
+      .search-layout { grid-template-columns: 210px minmax(0,1fr); }
+      .preview-panel { display: none; }
+      .item-layout { grid-template-columns: minmax(0,1fr) 340px; }
+      .explore-shell { grid-template-columns: 190px minmax(0,1fr); }
+      .explore-side.right { position: absolute; right: 22px; top: 100px; bottom: 50px; width: 310px; z-index: 4; box-shadow: 0 20px 60px rgba(0,0,0,.3); }
+    }
+    @media (max-width: 820px) {
+      :root { --sidebar-w: 0px; }
+      .topbar { grid-template-columns: auto minmax(0,1fr) auto; padding-left: 10px; }
+      .brand strong { display: none; }
+      .sidebar { transform: translateX(-100%); width: 240px; transition: transform .2s ease; }
+      .sidebar.open { transform: translateX(0); }
+      .sidebar.open .nav-item .nav-label, .sidebar.open .nav-section-label, .sidebar.open .nav-item .badge, .sidebar.open .local-card { display: initial; }
+      .sidebar.open .nav-item { grid-template-columns: 24px 1fr auto; justify-items: initial; padding: 0 12px; }
+      .mobile-menu { display: inline-flex; }
+      .top-actions .icon-btn:not(.status-orb), .top-actions .avatar { display: none; }
+      .page, .page.wide { padding: 18px 15px 35px; }
+      .home-grid, .ask-shell, .item-layout, .settings-layout { grid-template-columns: 1fr; }
+      .search-layout { grid-template-columns: 1fr; }
+      .filter-panel { position: static; display: none; }
+      .viewer { min-height: 560px; }.inspector { position: static; }
+      .explore-shell { grid-template-columns: 1fr; height: calc(100vh - var(--topbar-h) - 30px); }
+      .explore-side:not(.right) { display: none; }
+      .explore-side.right { top: auto; left: 15px; right: 15px; bottom: 15px; width: auto; height: 225px; }
+      .settings-nav { position: static; display: flex; overflow-x: auto; padding: 6px; }.settings-nav button { width: auto; white-space: nowrap; }
+      .data-table th:nth-child(3), .data-table td:nth-child(3), .data-table th:nth-child(4), .data-table td:nth-child(4) { display: none; }
+      .page-head { align-items: stretch; flex-direction: column; }.head-actions { justify-content: flex-start; }
+      .job-summary-grid { grid-template-columns: repeat(2, minmax(0,1fr)); }
+      .pipeline { overflow-x: auto; grid-template-columns: repeat(6, 100px); padding-bottom: 6px; }
+      .job-error { align-items: stretch; flex-direction: column; }
+    }
+    @media (max-width: 560px) {
+      .topbar { gap: 8px; }.global-search kbd { display: none; }.global-search { padding-inline: 9px; }
+      .home-search { padding: 18px; }.hero-query { align-items: stretch; height: auto; padding: 9px; flex-wrap: wrap; }.hero-query input { min-height: 40px; width: 100%; flex-basis: 70%; }
+      .home-grid { grid-template-columns: 1fr; }.knowledge-copy { width: 100%; }.preview-nodes { opacity: .45; }
+      .viewer-body { grid-template-columns: 1fr; }.page-thumbs { display: none; }.document-stage { padding: 12px; }.document-page { padding: 30px 25px; min-height: 700px; }
+      .item-row { grid-template-columns: auto minmax(0,1fr); }.item-row > .state { grid-column: 2; justify-self: start; }
+      .data-table th:first-child, .data-table td:first-child { display: none; }
+      .explore-top { flex-wrap: wrap; }.explore-query { width: 100%; order: 2; }
+    }
+    @media (prefers-reduced-motion: reduce) { *, *::before, *::after { scroll-behavior: auto !important; animation-duration: .001ms !important; transition-duration: .001ms !important; } }
+  </style>
+</head>
+<body>
+  <div id="app" class="app"></div>
+  <div id="modal-root"></div>
+  <div id="toast-root" class="toast-stack" aria-live="polite"></div>
+  <input id="file-picker" class="sr-only" type="file" multiple accept=".pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt,.md,.csv,.jpg,.jpeg,.png,.webp,.gif,text/markdown,text/plain">
+  <input id="folder-picker" class="sr-only" type="file" multiple webkitdirectory directory>
+  <script defer src="https://cdnjs.cloudflare.com/ajax/libs/three.js/0.160.0/three.min.js"></script>
+  <script>
+    (() => {
+      const items = [];
+      const state = {
+        route:'home', selectedId:null, query:'', searchMode:'results', inboxFilter:'all', itemTab:'summary',
+        exploreMode:'3d', exploreCluster:'all', selectedNode:{title:'선택한 자료 없음',type:'안내',count:0,summary:'실제 로컬 폴더를 연결하면 자료 구조가 표시됩니다.'},
+        settingsTab:'storage', modal:null, jobs:[], notes:'', storagePath:'로컬 폴더를 아직 연결하지 않음',
+        pathStatus:'pending', sidebarOpen:false, sourceFolderName:'', sourceDirectoryHandle:null,
+        lastSearchResults:[], commandHistory:[], assistantTool:'overview', errorAnalysis:''
+      };
+
+      const app = document.getElementById('app');
+      const modalRoot = document.getElementById('modal-root');
+      const toastRoot = document.getElementById('toast-root');
+      const filePicker = document.getElementById('file-picker');
+      const folderPicker = document.getElementById('folder-picker');
+
+      const icons = {home:'⌂', assistant:'✦', inbox:'⇩', search:'⌕', explore:'◉', recent:'◷', trash:'♲', settings:'⚙', add:'＋', jobs:'◌'};
+      const routes = [
+        ['home','홈'],['assistant','컴퓨터 비서'],['inbox','받은 자료함'],['search','검색'],['explore','지식 탐험'],['recent','최근 자료'],['trash','삭제함']
+      ];
+
+      function escapeHtml(value='') { return String(value).replace(/[&<>'"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;',"'":'&#39;','"':'&quot;'}[c])); }
+      function itemById(id) { return items.find(x => x.id === id) || null; }
+      function emptyState(title, message, action='connect-folder') { return `<div class="card panel" style="text-align:center;padding:42px 24px"><h2 class="section-title">${escapeHtml(title)}</h2><p class="section-sub" style="margin:10px auto 18px;max-width:560px">${escapeHtml(message)}</p><button class="primary-btn" data-action="${action}">${action==='connect-folder'?'실제 로컬 폴더 연결':'자료 추가'}</button></div>`; }
+      function formatDate(value) { try { return new Intl.DateTimeFormat('ko-KR',{dateStyle:'medium',timeStyle:'short'}).format(new Date(value)); } catch { return ''; } }
+      function stateBadge(item) {
+        const cls = item.status === 'READY' ? '' : item.status === 'PROCESSING' ? 'processing' : item.status === 'PARTIAL_READY' ? 'partial' : 'failed';
+        return `<span class="state ${cls}">${escapeHtml(item.state)}</span>`;
+      }
+      function fileThumb(item) { return `<div class="file-thumb ${item.type === 'image' ? 'image' : item.type === 'sheet' ? 'sheet' : item.type === 'web' ? 'web' : ''}">${item.ext}</div>`; }
+      function domain(item) { return `<span><i class="domain-dot ${item.domainClass}"></i>${item.domain}</span>`; }
+      function toast(title, message, type='success') {
+        const el = document.createElement('div'); el.className='toast';
+        el.innerHTML=`<span>${type==='error'?'!':'✓'}</span><div><strong>${escapeHtml(title)}</strong><p>${escapeHtml(message)}</p></div><button class="icon-btn" aria-label="알림 닫기">×</button>`;
+        el.querySelector('button').onclick=()=>el.remove(); toastRoot.appendChild(el); setTimeout(()=>el.remove(), 5200);
+      }
+
+      function shell(content, wide=false) {
+        const activeJobs=state.jobs.filter(j=>j.status!=='done').length;
+        return `<header class="topbar">
+          <div class="brand"><button class="icon-btn mobile-menu" data-action="menu" aria-label="메뉴 열기">☰</button><span class="brand-mark">D</span><strong>DropMyInfo</strong></div>
+          <form class="global-search" data-form="global-search"><span aria-hidden="true">⌕</span><input id="global-search" value="${escapeHtml(state.query)}" placeholder="저장한 자료를 검색하거나 질문해 보세요" aria-label="통합 검색"><kbd>Ctrl K</kbd></form>
+          <div class="top-actions"><button class="icon-btn ${activeJobs?'status-orb':''}" data-route="jobs" aria-label="작업 상태">◌</button><button class="icon-btn" data-route="settings" aria-label="설정">⚙</button><span class="avatar">M</span></div>
+        </header>
+        <aside class="sidebar ${state.sidebarOpen?'open':''}" aria-label="주요 메뉴">
+          <nav class="nav-group">${routes.map(([r,label])=>`<button class="nav-item ${state.route===r?'active':''}" data-route="${r}"><span class="nav-icon">${icons[r]}</span><span class="nav-label">${label}</span>${r==='inbox'&&activeJobs?`<span class="badge">${activeJobs}</span>`:''}</button>`).join('')}</nav>
+          <div class="nav-section-label">관리</div>
+          <nav class="nav-group"><button class="nav-item ${state.route==='jobs'?'active':''}" data-route="jobs"><span class="nav-icon">${icons.jobs}</span><span class="nav-label">작업 상태</span>${activeJobs?`<span class="badge">${activeJobs}</span>`:''}</button><button class="nav-item ${state.route==='settings'?'active':''}" data-route="settings"><span class="nav-icon">${icons.settings}</span><span class="nav-label">설정</span></button></nav>
+          <div class="sidebar-bottom"><div class="local-card"><strong>연결된 실제 자료</strong>${escapeHtml(state.sourceFolderName||'아직 연결되지 않음')}<div class="storage-bar"><span style="width:${items.length?'100':'0'}%"></span></div>${items.length.toLocaleString()}개 파일</div></div>
+        </aside>
+        <main class="main"><div class="page ${wide?'wide':''}">${content}</div></main>`;
+      }
+
+      function renderHome() {
+        const recent=items.slice(0,4).map(item=>`<div class="item-row clickable" data-item="${item.id}">${fileThumb(item)}<div class="item-main"><span class="item-title">${escapeHtml(item.title)}</span><div class="item-meta">${domain(item)}<span>${escapeHtml(item.kind)}</span><span>${escapeHtml(item.saved)}</span></div></div>${stateBadge(item)}</div>`).join('');
+        const realData=items.length
+          ? `<div class="list">${recent}</div>`
+          : `<div style="text-align:center;padding:24px 10px"><p class="section-sub">아직 연결한 실제 PC 자료가 없습니다.</p><button class="primary-btn" style="margin-top:12px" data-action="connect-folder">실제 로컬 폴더 연결</button></div>`;
+        return shell(`<section class="home-search"><h1>내 PC에서 허용한 자료만<br>검색하고 정리하세요.</h1><form class="hero-query" data-form="hero-search"><span aria-hidden="true">⌕</span><input name="q" placeholder="검색 또는 명령 입력: 네트워크프로그래밍 과제 관련 파일을 폴더로 모아줘" aria-label="자료 검색 또는 명령"><button class="primary-btn">실행</button></form><p class="section-sub" style="margin-top:12px">일반 검색과 “관련 파일을 폴더로 모아줘” 같은 로컬 정리 명령을 구분해 실행합니다.</p></section>
+          <section class="home-grid"><div class="card panel"><div class="panel-head"><div><h2 class="section-title">실제 자료 연결</h2><p class="section-sub">브라우저가 허용받은 로컬 파일만 읽습니다.</p></div><div class="toolbar"><button class="soft-btn" data-action="connect-folder">폴더 연결</button><button class="soft-btn" data-action="new-note">＋ 새 메모</button><button class="text-link" data-action="quick-add">URL 추가</button></div></div>${dropzone()}</div>
+          <div class="card panel"><div class="panel-head"><div><h2 class="section-title">처리 상태</h2><p class="section-sub">실제 추가 자료 기준</p></div><button class="text-link" data-route="jobs">전체 보기</button></div>${state.jobs.length?jobsMini():'<p class="section-sub">진행 중인 실제 작업이 없습니다.</p>'}</div></section>
+          <section class="home-grid"><div class="card panel"><div class="panel-head"><div><h2 class="section-title">최근 자료</h2><p class="section-sub">이번 세션에서 연결하거나 작성한 자료</p></div><button class="text-link" data-route="recent">전체 보기</button></div>${realData}</div><div class="card panel"><div class="panel-head"><div><h2 class="section-title">현재 세션</h2><p class="section-sub">가상 통계가 아닌 실제 연결 상태</p></div></div><div class="field-list"><div><div class="field-label"><span>연결된 자료</span><strong>${items.length}개</strong></div></div><div><div class="field-label"><span>진행 중</span><strong>${state.jobs.filter(j=>j.status==='processing').length}개</strong></div></div><div><div class="field-label"><span>검색 결과</span><strong>${state.lastSearchResults.length}개</strong></div></div><div><div class="field-label"><span>연결 폴더</span><strong>${escapeHtml(state.sourceFolderName||'없음')}</strong></div></div></div></div></section>
+          ${items.length?`<section class="knowledge-preview"><div class="knowledge-copy"><h2>연결한 실제 자료를 둘러보세요</h2><p>현재 세션의 자료가 파일 유형과 주제로 어떻게 묶이는지 확인합니다.</p><button class="primary-btn" data-route="explore">지식 공간으로 들어가기</button></div><div class="preview-nodes" aria-hidden="true">${previewNodes()}</div></section>`:''}`);
+      }
+
+      function dropzone() { return `<div class="dropzone" data-dropzone><div><span class="drop-icon">⇩</span><strong>실제 파일을 이곳에 드롭하세요</strong><p>선택하거나 드롭한 PC 파일만 이번 세션의 검색 대상이 됩니다.</p><div class="toolbar" style="justify-content:center"><button class="soft-btn" data-action="pick-files">파일 선택</button><button class="soft-btn" data-action="connect-folder">폴더 연결</button></div></div></div>`; }
+      function jobsMini() { return state.jobs.filter(j=>j.status!=='done').slice(0,2).map(j=>`<div class="job-card"><div class="job-top"><strong>${escapeHtml(j.title)}</strong><span class="job-status ${j.status}">${j.status==='failed'?'확인 필요':j.progress+'%'}</span></div><div class="progress"><span style="width:${j.progress}%;${j.status==='failed'?'background:var(--red)':''}"></span></div><div class="job-desc">${escapeHtml(j.stage)}</div></div>`).join(''); }
+      function previewNodes() { const n=[['65%', '21%','24px','#6f86ff','25deg'],['79%','55%','31px','#ef8c3c','150deg'],['52%','67%','20px','#20a77c','-35deg'],['89%','22%','16px','#aa5fd6','95deg'],['37%','35%','13px','#6f86ff','15deg'],['72%','78%','11px','#20a77c','210deg']]; return n.map(x=>`<i class="preview-node" style="--x:${x[0]};--y:${x[1]};--s:${x[2]};--c:${x[3]};--r:${x[4]}"></i>`).join(''); }
+
+      function duplicateCandidates(){
+        const groups=new Map();
+        items.filter(item=>item.file&&item.size).forEach(item=>{const key=`${item.original.toLowerCase()}|${item.size}`;if(!groups.has(key))groups.set(key,[]);groups.get(key).push(item);});
+        return [...groups.values()].filter(group=>group.length>1);
+      }
+      function renderAssistant(){
+        const tools=[
+          ['search','⌕','파일 검색','이름·경로·읽을 수 있는 내용 검색'],
+          ['organize','▦','파일 정리','자연어 명령으로 관련 파일 복사'],
+          ['summary','▤','문서 요약','실제 텍스트 자료의 로컬 요약'],
+          ['performance','◫','PC 상태','브라우저가 확인 가능한 실제 장치 정보'],
+          ['storage','▱','저장공간','연결 자료 용량과 중복 후보 탐색'],
+          ['errors','⚒','오류 분석','오류 로그를 붙여 넣어 원인 단서 확인'],
+          ['execution','▷','작업 실행','허용 목록 기반 프로그램·파일 실행 설계'],
+          ['security','◇','권한·복구','실행 승인, 기록, 실패 복구 상태']
+        ];
+        return shell(`<div class="page-head"><div><h1>컴퓨터 비서</h1><p>실제 자료를 찾고 정리하며, 안전하게 PC 작업을 준비합니다.</p></div><div class="head-actions"><span class="state">로컬 우선</span></div></div>
+          <div class="home-grid" style="grid-template-columns:repeat(2,minmax(0,1fr))">${tools.map(([key,icon,title,desc])=>`<button class="card panel" style="text-align:left" data-assistant-tool="${key}"><div style="font-size:1.5rem;margin-bottom:8px">${icon}</div><h2 class="section-title">${title}</h2><p class="section-sub">${desc}</p></button>`).join('')}</div>
+          <div style="margin-top:18px">${renderAssistantPanel()}</div>`);
+      }
+      function renderAssistantPanel(){
+        const tool=state.assistantTool;
+        if(tool==='search')return `<div class="card panel"><h2 class="section-title">파일 검색</h2><p class="section-sub">연결한 실제 사용자 자료에서만 검색합니다.</p><button class="primary-btn" style="margin-top:14px" data-route="search">검색 화면 열기</button></div>`;
+        if(tool==='organize')return `<div class="card panel"><h2 class="section-title">파일 정리 명령</h2><p class="section-sub">예: 네트워크프로그래밍 과제 관련된 내용들을 하나의 폴더 모아서 바탕화면에 놔줘</p><button class="primary-btn" style="margin-top:14px" data-action="assistant-command">정리 명령 입력</button></div>`;
+        if(tool==='summary')return `<div class="card panel"><h2 class="section-title">문서 요약</h2><p class="section-sub">가상 요약을 만들지 않고, 실제로 읽힌 텍스트 자료만 요약합니다.</p><div class="field-list"><div class="field-label"><span>요약 가능한 실제 텍스트</span><strong>${items.filter(item=>item.content).length}개</strong></div></div><button class="primary-btn" style="margin-top:14px" data-action="pick-files">요약할 파일 추가</button></div>`;
+        if(tool==='performance'){const memory=navigator.deviceMemory?`${navigator.deviceMemory}GB 이상`:'브라우저에서 제공하지 않음',cores=navigator.hardwareConcurrency||'제공하지 않음';return `<div class="card panel"><h2 class="section-title">PC 상태 분석</h2><p class="section-sub">브라우저가 실제로 공개한 정보만 표시합니다. CPU·RAM 실시간 사용률은 Docker 로컬 에이전트 연결 후 제공됩니다.</p><div class="field-list"><div class="field-label"><span>논리 프로세서</span><strong>${cores}</strong></div><div class="field-label"><span>브라우저 제공 메모리 등급</span><strong>${memory}</strong></div><div class="field-label"><span>온라인 상태</span><strong>${navigator.onLine?'연결됨':'오프라인'}</strong></div></div></div>`;}
+        if(tool==='storage'){const bytes=items.reduce((sum,item)=>sum+(item.size||0),0),duplicates=duplicateCandidates();return `<div class="card panel"><h2 class="section-title">저장공간·중복 후보</h2><p class="section-sub">현재 연결한 사용자 자료 범위에서 계산합니다.</p><div class="field-list"><div class="field-label"><span>연결 파일</span><strong>${items.length}개</strong></div><div class="field-label"><span>합계 크기</span><strong>${formatBytes(bytes)}</strong></div><div class="field-label"><span>이름·크기가 같은 중복 후보 그룹</span><strong>${duplicates.length}개</strong></div></div>${duplicates.length?`<div style="margin-top:14px">${duplicates.slice(0,5).map(group=>`<div class="connection">${escapeHtml(group[0].original)}<span>${group.length}개 · ${formatBytes(group[0].size)}</span></div>`).join('')}</div>`:''}</div>`;}
+        if(tool==='errors')return `<div class="card panel"><h2 class="section-title">오류 분석</h2><p class="section-sub">오류 메시지를 로컬 규칙으로 점검하고 해결 단서를 표시합니다. 문서 속 명령은 실행하지 않습니다.</p><button class="primary-btn" style="margin-top:14px" data-action="analyze-error">오류 로그 붙여넣기</button>${state.errorAnalysis?`<div class="setup-note" style="margin-top:14px">${escapeHtml(state.errorAnalysis)}</div>`:''}</div>`;
+        if(tool==='execution')return `<div class="card panel"><h2 class="section-title">안전한 작업 실행</h2><p class="section-sub">현재 HTML은 파일 복사만 실제 실행합니다. 프로그램 열기·파일 이동·Python 작업은 Docker 로컬 실행 엔진의 허용 목록, 미리보기와 사용자 확인을 통과한 경우에만 실행하도록 설계합니다.</p><button class="primary-btn" style="margin-top:14px" data-action="assistant-command">지원되는 파일 정리 명령 실행</button></div>`;
+        if(tool==='security')return `<div class="card panel"><h2 class="section-title">권한·복구 관리</h2><div class="field-list"><div class="field-label"><span>임의 셸 명령</span><strong>차단</strong></div><div class="field-label"><span>파일 삭제</span><strong>프로토타입 비활성화</strong></div><div class="field-label"><span>파일 복사</span><strong>대상 선택·확인 후 허용</strong></div><div class="field-label"><span>원본 보존</span><strong>활성</strong></div><div class="field-label"><span>완료된 정리 명령</span><strong>${state.commandHistory.length}개</strong></div></div></div>`;
+        return `<div class="card panel"><h2 class="section-title">기능을 선택하세요</h2><p class="section-sub">파일 검색·정리뿐 아니라 PC 상태, 저장공간, 오류와 실행 권한을 한곳에서 확인할 수 있습니다.</p></div>`;
+      }
+
+      function renderInbox() {
+        const filtered=items.filter(i=>state.inboxFilter==='all'||(state.inboxFilter==='processing'&&i.status==='PROCESSING')||(state.inboxFilter==='ready'&&i.status==='READY')||(state.inboxFilter==='attention'&&['PARTIAL_READY','FAILED'].includes(i.status)));
+        return shell(`<div class="page-head"><div><h1>받은 자료함</h1><p>새로 저장한 자료와 분석 진행 상태를 확인합니다.</p></div><div class="head-actions"><button class="soft-btn" data-action="new-note">＋ 새 메모</button><button class="soft-btn" data-action="quick-add">URL 추가</button><button class="primary-btn" data-action="pick-files">＋ 파일 추가</button></div></div>
+          <div class="toolbar" style="justify-content:space-between;margin-bottom:15px"><div class="filter-tabs">${[['all','전체'],['processing','처리 중'],['ready','검색 가능'],['attention','확인 필요']].map(x=>`<button class="filter-tab ${state.inboxFilter===x[0]?'active':''}" data-inbox-filter="${x[0]}">${x[1]}</button>`).join('')}</div><button class="soft-btn" data-route="jobs">작업 상태 보기</button></div>
+          <div class="card table-wrap"><table class="data-table"><thead><tr><th><input class="check" type="checkbox" aria-label="전체 선택"></th><th>자료</th><th>자동 파악</th><th>저장 시각</th><th>상태</th><th><span class="sr-only">동작</span></th></tr></thead><tbody>${filtered.map(item=>`<tr data-item="${item.id}"><td><input class="check" type="checkbox" aria-label="${item.title} 선택"></td><td><div style="display:flex;gap:10px;align-items:center">${fileThumb(item)}<div class="item-main"><span class="item-title">${item.title}</span><span class="item-meta">${item.original}</span></div></div></td><td><div class="item-meta">${domain(item)}<span>${item.kind}</span></div><div class="tag-row">${item.tags.slice(0,2).map(t=>`<span class="tag">${t}</span>`).join('')}</div></td><td>${item.saved}</td><td>${stateBadge(item)}${item.progress?`<div class="progress" style="margin-top:7px;width:105px"><span style="width:${item.progress}%"></span></div>`:''}</td><td><div class="row-actions">${item.status==='FAILED'?`<button class="soft-btn" data-action="retry" data-id="${item.id}">재시도</button>`:'<button class="icon-btn" aria-label="더보기">•••</button>'}</div></td></tr>`).join('')}</tbody></table></div>`);
+      }
+
+      function renderJobs() {
+        const processing=state.jobs.filter(j=>j.status==='processing').length, failed=state.jobs.filter(j=>j.status==='failed').length, done=state.jobs.filter(j=>j.status==='done').length;
+        const board=state.jobs.length?state.jobs.map(renderJobCard).join(''):emptyState('처리 중인 자료가 없습니다','실제 파일을 선택하거나 로컬 폴더를 연결하면 여기에 처리 상태가 표시됩니다.','pick-files');
+        return shell(`<div class="page-head"><div><h1>처리 현황</h1><p>사용자가 직접 추가한 실제 자료의 처리 과정만 표시합니다.</p></div><div class="head-actions"><button class="soft-btn" data-action="retry-all" ${failed?'':'disabled'}>실패 작업 모두 다시 시도</button><button class="primary-btn" data-action="pick-files">＋ 자료 추가</button></div></div>
+          <section class="job-summary-grid"><div class="card job-summary"><span>현재 처리 중</span><strong>${processing}</strong><small>실제 작업 기준</small></div><div class="card job-summary"><span>현재 세션 완료</span><strong>${done}</strong><small>검색 가능한 자료</small></div><div class="card job-summary ${failed?'attention':''}"><span>확인 필요</span><strong>${failed}</strong><small>${failed?'원본은 그대로 유지됨':'실패한 자료가 없습니다'}</small></div><div class="card job-summary"><span>연결된 전체 자료</span><strong>${items.length}</strong><small>가상 통계 없음</small></div></section>
+          <div class="job-board">${board}</div>
+          <div class="card panel" style="margin-top:16px"><div class="panel-head"><div><h2 class="section-title">프로토타입 연결 상태</h2><p class="section-sub">브라우저가 허용받은 사용자 자료만 사용합니다.</p></div><span class="state">${state.sourceFolderName?'연결됨':'연결 필요'}</span></div><div class="field-list"><div class="field-label"><span>사용자 자료 폴더</span><strong>${escapeHtml(state.sourceFolderName||'없음')}</strong></div><div class="field-label"><span>파일 쓰기</span><strong>대상 폴더 선택 시에만 허용</strong></div><div class="field-label"><span>OneDrive 사용자 자료</span><strong>허용</strong></div><div class="field-label"><span>DropMyInfo 내부 데이터</span><strong>OneDrive 외부 로컬 저장</strong></div></div></div>`);
+      }
+
+      function renderJobCard(job) {
+        const labels=['접수','원본 저장','내용 추출·OCR','검색 색인','요약·분류','완료'];
+        const steps=labels.map((label,index)=>{const cls=job.status==='failed'&&index===job.step?'error':index<job.step||job.status==='done'?'done':index===job.step?'current':'';return `<div class="pipeline-step ${cls}">${label}</div>`;}).join('');
+        const statusText=job.status==='failed'?'확인 필요':job.status==='done'?'완료':'처리 중';
+        return `<article class="card pipeline-card ${job.status}"><div class="pipeline-head"><div class="pipeline-title"><div class="file-thumb ${job.ext==='JPG'?'image':job.ext==='URL'?'web':''}">${escapeHtml(job.ext||'FILE')}</div><div><h3>${escapeHtml(job.title)}</h3><p>${escapeHtml(job.stage)} · ${escapeHtml(job.elapsed||'방금 접수')}</p></div></div><span class="job-status ${job.status}">${statusText}</span></div><div class="pipeline-progress-row"><div class="progress"><span style="width:${job.progress}%;${job.status==='failed'?'background:var(--red)':''}"></span></div><strong>${job.progress}%</strong></div><div class="pipeline" aria-label="${escapeHtml(job.title)} 처리 단계">${steps}</div>${job.status==='failed'?`<div class="job-error"><div><strong>이 단계에서 자동 처리를 멈췄습니다</strong><p>${escapeHtml(job.error||'문서 내용을 읽는 중 문제가 발생했습니다.')} 원본 파일은 변경하지 않았습니다.</p></div><button class="primary-btn" data-action="retry-job" data-job="${job.id}">원인 확인 후 다시 시도</button></div>`:job.status==='done'&&job.itemId?`<div class="job-complete"><button class="soft-btn" data-item="${job.itemId}">정리된 자료 열기</button></div>`:job.status==='done'?'<div class="job-complete"><span class="state">실제 자료 연결 완료</span></div>':`<div class="job-complete"><button class="ghost-btn" data-action="cancel-job" data-job="${job.id}">처리 취소</button></div>`}</article>`;
+      }
+
+      function normalize(value='') { return String(value).normalize('NFKC').toLowerCase().replace(/[^0-9a-z가-힣]+/g,''); }
+      function queryTerms(value='') {
+        const raw=String(value).normalize('NFKC').toLowerCase();
+        const terms=raw.split(/[^0-9a-z가-힣]+/).filter(t=>t.length>1);
+        if(normalize(raw).includes('네트워크프로그래밍')) terms.push('network','socket','tcp','udp','server','client','네트워크','소켓');
+        if(normalize(raw).includes('과제')) terms.push('과제','assignment','homework','report');
+        return [...new Set(terms)];
+      }
+      function searchItems(query) {
+        if(!query.trim()) return [];
+        const compact=normalize(query),terms=queryTerms(query);
+        return items.map(item=>{
+          const hay=`${item.title} ${item.original} ${item.relativePath||''} ${item.content||''} ${item.summary||''} ${(item.tags||[]).join(' ')}`.toLowerCase();
+          const normalized=normalize(hay);
+          let score=normalized.includes(compact)?20:0;
+          for(const term of terms) if(hay.includes(term)||normalized.includes(normalize(term))) score+=term.length>3?3:1;
+          return {item,score};
+        }).filter(x=>x.score>0).sort((a,b)=>b.score-a.score).map(x=>x.item);
+      }
+      function snippetFor(item) {
+        const text=(item.content||'').replace(/\s+/g,' ').trim();
+        if(text) return escapeHtml(text.slice(0,220)+(text.length>220?'…':''));
+        return '파일명과 경로 메타데이터가 일치했습니다. PDF·Office 본문 추출은 로컬 백엔드 연결 후 지원됩니다.';
+      }
+      function renderSearch() {
+        const q=state.query.trim(), results=searchItems(q);
+        state.lastSearchResults=results;
+        if(results.length&&!results.some(x=>x.id===state.selectedId)) state.selectedId=results[0].id;
+        const selected=results.find(x=>x.id===state.selectedId)||results[0]||null;
+        const header=`<div class="page-head"><div><h1>검색</h1><p>${q?`<strong>“${escapeHtml(q)}”</strong>에 대한 실제 자료 ${results.length}개`:'검색어를 입력하세요'}</p></div><div class="head-actions"><div class="filter-tabs"><button class="filter-tab ${state.searchMode==='results'?'active':''}" data-search-mode="results">자료 찾기</button><button class="filter-tab ${state.searchMode==='answer'?'active':''}" data-search-mode="answer">AI로 질문</button></div></div></div>`;
+        if(state.searchMode==='answer') return shell(header+renderAnswerInner(q,results));
+        if(!items.length) return shell(header+emptyState('검색할 실제 자료가 없습니다','먼저 PC의 로컬 폴더를 연결하거나 파일을 선택하세요.'));
+        if(!q) return shell(header+emptyState('검색어 또는 명령을 입력하세요','연결된 실제 파일의 이름, 경로와 읽을 수 있는 텍스트 내용만 검색합니다.','pick-files'));
+        if(!results.length) return shell(header+emptyState('일치하는 실제 자료가 없습니다','다른 검색어를 입력하거나 자료 폴더를 추가로 연결하세요.'));
+        return shell(header+`<div class="search-layout"><aside class="card filter-panel"><h2 class="section-title">검색 범위</h2><p class="section-sub">현재 연결한 실제 파일 ${items.length}개</p><div class="filter-block"><strong>검색 기준</strong><label class="filter-option">파일명·상대 경로</label><label class="filter-option">읽을 수 있는 텍스트 내용</label><label class="filter-option">확장자·작성 메모</label></div></aside>
+          <section class="result-list">${results.map(item=>`<article class="card result-card ${state.selectedId===item.id?'selected':''}" data-select-result="${item.id}"><div class="result-top"><div><h3>${escapeHtml(item.title)}</h3><div class="item-meta">${domain(item)}<span>${escapeHtml(item.ext)}</span><span>${escapeHtml(item.saved)}</span></div></div>${stateBadge(item)}</div><p class="snippet">${snippetFor(item)}</p><span class="location">${escapeHtml(item.relativePath||item.original)}</span><div class="tag-row">${(item.tags||[]).map(t=>`<span class="tag">${escapeHtml(t)}</span>`).join('')}</div></article>`).join('')}</section>
+          <aside class="card preview-panel"><div class="preview-visual"><div style="text-align:center"><strong>${escapeHtml(selected.ext)}</strong><p class="section-sub">실제 로컬 파일</p></div></div><h2 class="section-title">${escapeHtml(selected.title)}</h2><p class="section-sub">${escapeHtml(selected.summary)}</p><div class="field-list"><div><div class="field-label"><span>상대 경로</span></div><div class="field-value">${escapeHtml(selected.relativePath||selected.original)}</div></div><div><div class="field-label"><span>수정 시각</span></div><div class="field-value">${escapeHtml(formatDate(selected.date))}</div></div></div><button class="primary-btn" style="width:100%;margin-top:16px" data-item="${selected.id}">자료 상세 보기</button></aside></div>`);
+      }
+      function renderAnswerInner(q,results) {
+        if(!results.length) return emptyState('답변 근거가 없습니다','실제 자료를 연결하고 검색 결과를 확보한 뒤 질문하세요.');
+        return `<div class="ask-shell"><section class="card answer"><div class="item-meta" style="margin-bottom:12px"><span class="ai-label">ChatGPT 플랜 연결 필요</span><span>실제 검색 결과 ${results.length}개 확보</span></div><h2>${escapeHtml(q)}에 대한 답변 준비</h2><p>이 프로토타입은 가상의 AI 답변을 만들지 않습니다. 실제 구현에서는 사용자가 연결한 ChatGPT 플랜에 검색 결과의 필요한 범위만 전송하고, 근거가 있는 답변을 표시합니다.</p><p>현재는 오른쪽의 실제 자료 목록을 열어 내용을 확인할 수 있습니다.</p></section><aside><div class="panel-head"><div><h2 class="section-title">확보한 실제 자료</h2><p class="section-sub">파일명과 읽을 수 있는 로컬 텍스트 기준</p></div></div>${results.slice(0,6).map((item,index)=>`<div class="source-card" data-item="${item.id}"><strong>${index+1}. ${escapeHtml(item.title)}</strong><p>${escapeHtml(item.relativePath||item.original)}</p></div>`).join('')}</aside></div>`;
+      }
+
+      function renderItem() {
+        const item=itemById(state.selectedId);
+        if(!item) return shell(emptyState('열 자료가 없습니다','실제 로컬 폴더를 연결하거나 파일을 선택하세요.'));
+        const editable=['note','markdown'].includes(item.type);
+        return shell(`<div class="page-head"><div><div class="item-meta" style="margin-bottom:6px">${domain(item)}<span>${escapeHtml(item.ext)}</span>${stateBadge(item)}</div><h1>${escapeHtml(item.title)}</h1><p>${escapeHtml(item.relativePath||item.original)} · ${escapeHtml(item.saved)}</p></div><div class="head-actions">${editable?'<button class="primary-btn" data-action="save-source-note">변경 내용 저장</button>':'<button class="primary-btn" data-action="open-original">원본 파일 정보</button>'}</div></div>
+          <div class="item-layout"><section class="card viewer">${editable?renderEditableSource(item):renderDocumentSource(item)}</section><aside class="card inspector"><div class="tabs">${[['summary','요약'],['info','정보'],['notes','메모'],['history','이력']].map(x=>`<button class="tab ${state.itemTab===x[0]?'active':''}" data-item-tab="${x[0]}">${x[1]}</button>`).join('')}</div><div class="inspector-body">${renderInspector(item)}</div></aside></div>`, true);
+      }
+      function renderEditableSource(item) {
+        return `<div class="note-editor-shell"><div class="note-editor-toolbar"><div style="flex:1;min-width:0"><label class="sr-only" for="source-note-title">자료 제목</label><input id="source-note-title" class="source-title-input" value="${escapeHtml(item.title)}" aria-label="자료 제목"><span>${item.type==='markdown'?'Markdown 원문':'직접 작성 메모'}</span></div><span>${(item.content||'').length.toLocaleString()}자</span></div><textarea id="source-note-editor" class="source-note-editor" aria-label="${item.type==='markdown'?'Markdown':'메모'} 내용">${escapeHtml(item.content||'')}</textarea></div>`;
+      }
+      function renderDocumentSource(item) {
+        const text=(item.content||'').trim();
+        return `<div class="viewer-toolbar"><strong>실제 자료 미리보기</strong><span class="item-meta">${escapeHtml(item.ext)} · ${item.size?formatBytes(item.size):'크기 정보 없음'}</span></div><div class="viewer-body" style="grid-template-columns:1fr"><div class="document-stage"><article class="document-page"><h2>${escapeHtml(item.title)}</h2><p style="color:#7a8496">${escapeHtml(item.relativePath||item.original)}</p>${text?`<pre style="white-space:pre-wrap;font:inherit;line-height:1.7">${escapeHtml(text)}</pre>`:`<div class="setup-note">이 형식의 본문은 브라우저 단독 프로토타입에서 읽지 않습니다. 파일명·경로·크기·수정 시각은 실제 PC 파일에서 가져왔으며, PDF·Word·Excel 본문은 Docker 로컬 파서 연결 후 표시합니다.</div>`}</article></div></div>`;
+      }
+      function renderInspector(item) {
+        if(state.itemTab==='notes') return `<div class="panel-head"><div><h2 class="section-title">내 메모</h2><p class="section-sub">선택한 실제 자료에 붙이는 메모입니다.</p></div></div><textarea class="notes" id="item-notes">${escapeHtml(item.notes||'')}</textarea><button class="soft-btn" style="margin-top:10px" data-action="save-item-notes">메모 저장</button>`;
+        if(state.itemTab==='history') return `<h2 class="section-title">현재 세션 이력</h2><div class="field-list"><div><div class="field-label"><span>${escapeHtml(formatDate(item.date))}</span><span>로컬 파일</span></div><div class="field-value">사용자가 직접 선택한 실제 자료를 연결함</div></div>${item.updatedAt?`<div><div class="field-label"><span>${escapeHtml(formatDate(item.updatedAt))}</span><span>사용자</span></div><div class="field-value">내용 또는 메모를 수정함</div></div>`:''}</div>`;
+        if(state.itemTab==='info') return `<h2 class="section-title">파일 정보</h2><div class="field-list"><div><div class="field-label"><span>파일 이름</span></div><div class="field-value">${escapeHtml(item.original)}</div></div><div><div class="field-label"><span>상대 경로</span></div><div class="field-value">${escapeHtml(item.relativePath||item.original)}</div></div><div><div class="field-label"><span>확장자</span></div><div class="field-value">${escapeHtml(item.ext)}</div></div><div><div class="field-label"><span>크기</span></div><div class="field-value">${item.size?formatBytes(item.size):'직접 작성 자료'}</div></div><div><div class="field-label"><span>수정 시각</span></div><div class="field-value">${escapeHtml(formatDate(item.date))}</div></div></div>`;
+        return `<div class="summary-box"><div class="field-label"><span>실제 내용 요약</span><span class="ai-label">로컬 읽기 결과</span></div><p>${escapeHtml(item.summary)}</p></div><div class="field-list"><div><div class="field-label"><span>검색 범위</span></div><div class="field-value">${item.content?'파일 내용과 메타데이터':'파일명·상대 경로·메타데이터'}</div></div><div><div class="field-label"><span>가상 데이터</span></div><div class="field-value">사용하지 않음</div></div></div>`;
+      }
+      function formatBytes(bytes=0){if(!bytes)return '0 B';const units=['B','KB','MB','GB'];const index=Math.min(Math.floor(Math.log(bytes)/Math.log(1024)),units.length-1);return `${(bytes/Math.pow(1024,index)).toFixed(index?1:0)} ${units[index]}`;}
+
+      function clusterFor(item){
+        if(['XLS','XLSX','CSV'].includes(item.ext))return 'sheets';
+        if(['JPG','JPEG','PNG','WEBP','GIF'].includes(item.ext))return 'images';
+        if(['MD','TXT','NOTE'].includes(item.ext))return 'notes';
+        if(['PDF','DOC','DOCX','PPT','PPTX'].includes(item.ext))return 'documents';
+        return 'other';
+      }
+      function clusterData(){
+        const meta={documents:{title:'문서',color:'#6f86ff'},sheets:{title:'표·스프레드시트',color:'#20a77c'},images:{title:'이미지',color:'#ef8c3c'},notes:{title:'텍스트·메모',color:'#aa5fd6'},other:{title:'기타',color:'#536581'}};
+        return Object.entries(meta).map(([key,value])=>({key,...value,items:items.filter(item=>clusterFor(item)===key)})).filter(x=>x.items.length);
+      }
+      function renderExplore() {
+        if(!items.length) return shell(emptyState('표시할 실제 자료가 없습니다','로컬 폴더를 연결하면 해당 파일만 2D·3D 구조에 표시됩니다.'),true);
+        const clusters=clusterData();
+        const selected=itemById(state.selectedId)||items[0];
+        state.selectedId=selected.id;
+        return shell(`<div class="explore-shell"><aside class="explore-side"><h2>실제 자료 구조</h2><p>현재 연결한 ${items.length}개 파일만 표시합니다.</p><button class="cluster-btn ${state.exploreCluster==='all'?'active':''}" data-cluster="all"><i class="cluster-dot"></i><span>전체 자료</span><small>${items.length}</small></button>${clusters.map(x=>`<button class="cluster-btn ${state.exploreCluster===x.key?'active':''}" data-cluster="${x.key}"><i class="cluster-dot"></i><span>${escapeHtml(x.title)}</span><small>${x.items.length}</small></button>`).join('')}</aside><section class="explore-canvas"><div class="explore-top"><div class="mode-switch"><button class="${state.exploreMode==='3d'?'active':''}" data-explore-mode="3d">3D</button><button class="${state.exploreMode==='2d'?'active':''}" data-explore-mode="2d">2D</button></div></div><div id="graph-stage" style="width:100%;height:100%"></div><div id="cluster-labels" class="cluster-label-layer" aria-label="실제 자료 유형"></div><div class="explore-hint">표시된 노드는 모두 이번 세션에서 연결한 실제 파일입니다.</div></section><aside class="explore-side right">${renderNodeSide()}</aside></div>`, true);
+      }
+
+      function renderRecent() {
+        const list=items.slice().sort((a,b)=>b.date.localeCompare(a.date));
+        return shell(`<div class="page-head"><div><h1>최근 자료</h1><p>이번 세션에서 실제로 연결하거나 작성한 자료입니다.</p></div></div>${list.length?`<div class="card panel"><div class="list">${list.map(item=>`<div class="item-row clickable" data-item="${item.id}">${fileThumb(item)}<div class="item-main"><span class="item-title">${escapeHtml(item.title)}</span><div class="item-meta">${domain(item)}<span>${escapeHtml(item.kind)}</span><span>${escapeHtml(item.saved)}</span></div></div>${stateBadge(item)}</div>`).join('')}</div></div>`:emptyState('최근 자료가 없습니다','로컬 폴더를 연결하거나 실제 파일을 선택하세요.')}`);
+      }
+      function renderTrash() {
+        return shell(`<div class="page-head"><div><h1>삭제함</h1><p>프로토타입은 PC의 실제 파일을 삭제하지 않습니다.</p></div></div>${emptyState('삭제된 자료가 없습니다','안전을 위해 이 HTML에서는 실제 PC 파일 삭제 기능을 제공하지 않습니다.','pick-files')}`);
+      }
+
+      function renderSettings() {
+        const labels={storage:'저장소',ai:'AI',processing:'처리',backup:'백업·내보내기',system:'시스템 상태'};
+        return shell(`<div class="page-head"><div><h1>설정</h1><p>로컬 저장, AI 처리와 시스템 상태를 관리합니다.</p></div></div><div class="settings-layout"><nav class="card settings-nav">${Object.entries(labels).map(x=>`<button class="${state.settingsTab===x[0]?'active':''}" data-settings-tab="${x[0]}">${x[1]}</button>`).join('')}</nav><section class="card settings-content">${settingsPanel()}</section></div>`);
+      }
+      function settingsPanel() {
+        if(state.settingsTab==='ai') return `<div class="settings-section"><h3>ChatGPT 플랜 연결</h3><p>가상의 AI 응답은 사용하지 않습니다. 실제 구현에서는 Sign in with ChatGPT로 사용자가 직접 연결한 구독 플랜만 사용합니다.</p><span class="state partial">프로토타입 미연결</span></div><div class="settings-section"><h3>로컬 검색</h3><p>현재 HTML은 선택한 파일의 이름·상대 경로와 읽을 수 있는 텍스트만 브라우저 안에서 검색합니다.</p></div>`;
+        if(state.settingsTab==='processing') return `<div class="settings-section"><h3>브라우저 프로토타입 처리 범위</h3><p>TXT, Markdown, CSV, JSON, HTML과 소스 코드의 텍스트는 직접 읽습니다. PDF와 Office 본문은 Docker 로컬 파서가 연결된 실제 앱에서 처리합니다.</p><div class="field-list"><div class="field-label"><span>연결된 파일</span><strong>${items.length}개</strong></div><div class="field-label"><span>읽은 텍스트 파일</span><strong>${items.filter(i=>i.content).length}개</strong></div></div></div>`;
+        if(state.settingsTab==='backup') return `<div class="settings-section"><h3>백업·내보내기</h3><p>가상 백업 성공 메시지를 제거했습니다. 실제 백업은 Docker 백엔드와 OneDrive 외부 로컬 경로 검증이 연결된 뒤 실행합니다.</p><span class="state partial">실제 백엔드 필요</span></div>`;
+        if(state.settingsTab==='system') return `<div class="settings-section"><h3>현재 실행 상태</h3><div class="field-list"><div class="field-label"><span>파일 시스템 접근 API</span><span class="state">${'showDirectoryPicker' in window?'지원':'제한됨'}</span></div><div class="field-label"><span>연결 폴더</span><strong>${escapeHtml(state.sourceFolderName||'없음')}</strong></div><div class="field-label"><span>실제 자료</span><strong>${items.length}개</strong></div><div class="field-label"><span>가상 예시 데이터</span><strong>0개</strong></div></div></div>`;
+        return `<div class="settings-section"><h3>사용자 자료 폴더</h3><p>브라우저 보안 때문에 사용자가 직접 허용한 폴더만 읽을 수 있습니다. OneDrive와 바탕화면의 사용자 자료도 연결할 수 있습니다.</p><div class="field-list"><div class="field-label"><span>현재 연결</span><strong>${escapeHtml(state.sourceFolderName||'없음')}</strong></div><div class="field-label"><span>연결 파일</span><strong>${items.length}개</strong></div></div><div class="toolbar" style="margin-top:14px"><button class="primary-btn" data-action="connect-folder">자료 폴더 연결</button><button class="soft-btn" data-action="pick-files">파일 추가</button></div></div><div class="settings-section"><h3>프로젝트 저장 경계</h3><p>DropMyInfo의 소스코드, Docker 데이터, 데이터베이스, 검색 색인과 내부 백업만 OneDrive 밖의 로컬 저장소에 둡니다. 사용자가 검색·복사·정리하는 자료 위치에는 이 제한을 적용하지 않습니다.</p></div>`;
+      }
+
+      function toggle(title, desc, on) { return `<div class="toggle-row"><div class="toggle-copy"><strong>${title}</strong><span>${desc}</span></div><button class="switch ${on?'on':''}" data-action="toggle" aria-label="${title}" aria-pressed="${on}"></button></div>`; }
+
+      function render() {
+        const renders={home:renderHome,assistant:renderAssistant,inbox:renderInbox,jobs:renderJobs,search:renderSearch,item:renderItem,explore:renderExplore,recent:renderRecent,trash:renderTrash,settings:renderSettings};
+        app.innerHTML=(renders[state.route]||renderHome)();
+        modalRoot.innerHTML='';
+        bindDynamic();
+        if(state.route==='explore') setTimeout(initGraph,0);
+      }
+
+      function bindDynamic() {
+        document.querySelectorAll('[data-dropzone]').forEach(z=>{
+          ['dragenter','dragover'].forEach(ev=>z.addEventListener(ev,e=>{e.preventDefault();z.classList.add('drag')}));
+          ['dragleave','drop'].forEach(ev=>z.addEventListener(ev,e=>{e.preventDefault();z.classList.remove('drag')}));
+          z.addEventListener('drop',e=>simulateFiles([...e.dataTransfer.files]));
+        });
+        const notes=document.getElementById('item-notes'); if(notes) notes.addEventListener('input',e=>{const item=itemById(state.selectedId);if(item)item.notes=e.target.value;});
+      }
+
+      function navigate(route) { state.route=route; state.sidebarOpen=false; render(); window.scrollTo({top:0,behavior:'smooth'}); }
+      function openItem(id) { state.selectedId=id; state.route='item'; state.itemTab='summary'; render(); window.scrollTo(0,0); }
+      async function submitSearch(value) { const query=String(value||'').trim(); if(!query)return; if(isOrganizeCommand(query)){await prepareOrganizeCommand(query);return;} state.query=query; state.route='search'; state.searchMode='results'; state.selectedId=searchItems(query)[0]?.id||null; render(); }
+
+      document.addEventListener('click',e=>{
+        const route=e.target.closest('[data-route]'); if(route){navigate(route.dataset.route);return;}
+        const action=e.target.closest('[data-action]'); if(action){handleAction(action.dataset.action,action);return;}
+        const cite=e.target.closest('[data-cite]'); if(cite){openItem(cite.dataset.cite);return;}
+        const item=e.target.closest('[data-item]'); if(item){openItem(item.dataset.item);return;}
+        const result=e.target.closest('[data-select-result]'); if(result){state.selectedId=result.dataset.selectResult;render();return;}
+        const query=e.target.closest('[data-query]'); if(query){submitSearch(query.dataset.query);return;}
+        const inbox=e.target.closest('[data-inbox-filter]'); if(inbox){state.inboxFilter=inbox.dataset.inboxFilter;render();return;}
+        const mode=e.target.closest('[data-search-mode]'); if(mode){state.searchMode=mode.dataset.searchMode;render();return;}
+        const tab=e.target.closest('[data-item-tab]'); if(tab){state.itemTab=tab.dataset.itemTab;render();return;}
+        const exmode=e.target.closest('[data-explore-mode]'); if(exmode){state.exploreMode=exmode.dataset.exploreMode;render();return;}
+        const cluster=e.target.closest('[data-cluster]'); if(cluster){state.exploreCluster=cluster.dataset.cluster;render();return;}
+        const assistant=e.target.closest('[data-assistant-tool]'); if(assistant){state.assistantTool=assistant.dataset.assistantTool;render();return;}
+        const settab=e.target.closest('[data-settings-tab]'); if(settab){state.settingsTab=settab.dataset.settingsTab;render();return;}
+      });
+      document.addEventListener('submit',e=>{
+        e.preventDefault();
+        if(e.target.dataset.form==='global-search') submitSearch(e.target.querySelector('input').value);
+        if(e.target.dataset.form==='hero-search') submitSearch(new FormData(e.target).get('q'));
+      });
+      document.addEventListener('keydown',e=>{
+        if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='k'){e.preventDefault();document.getElementById('global-search')?.focus();}
+        if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='u'){e.preventDefault();openQuickAdd();}
+        if(e.key==='Escape'){modalRoot.innerHTML='';state.sidebarOpen=false;document.querySelector('.sidebar')?.classList.remove('open');}
+      });
+      filePicker.addEventListener('change',()=>simulateFiles([...filePicker.files]));
+      folderPicker.addEventListener('change',()=>simulateFiles([...folderPicker.files]));
+
+      function handleAction(action,el) {
+        if(action==='menu'){state.sidebarOpen=!state.sidebarOpen;document.querySelector('.sidebar')?.classList.toggle('open',state.sidebarOpen);}
+        if(action==='pick-files')filePicker.click();
+        if(action==='connect-folder')connectLocalFolder();
+        if(action==='assistant-command')openAssistantCommand();
+        if(action==='analyze-error')openErrorAnalyzer();
+        if(action==='quick-add')openQuickAdd();
+        if(action==='new-note')openNoteEditor();
+        if(action==='retry'){const job=state.jobs.find(j=>j.itemId===el.dataset.id);if(job)openRetry(job);}
+        if(action==='retry-job'){const job=state.jobs.find(j=>j.id===el.dataset.job);if(job)openRetry(job);}
+        if(action==='retry-all')state.jobs.filter(j=>j.status==='failed').forEach(job=>retryJob(job.id));
+        if(action==='cancel-job'){const job=state.jobs.find(j=>j.id===el.dataset.job);if(job){job.status='cancelled';job.stage='사용자가 처리를 취소함';render();toast('작업을 취소했습니다','실제 원본 파일은 변경하지 않았습니다.');}}
+        if(action==='save-source-note'){const item=itemById(state.selectedId),editor=document.getElementById('source-note-editor'),titleInput=document.getElementById('source-note-title');if(item&&editor){item.title=titleInput?.value.trim()||item.title;item.content=editor.value;item.summary=summarizeText(editor.value);item.updatedAt=new Date().toISOString();item.saved='방금';toast('현재 세션에 변경 내용을 반영했습니다','원본 PC 파일은 덮어쓰지 않았습니다.');render();}}
+        if(action==='save-item-notes'){const item=itemById(state.selectedId),notes=document.getElementById('item-notes');if(item&&notes){item.notes=notes.value;item.updatedAt=new Date().toISOString();toast('메모를 저장했습니다','현재 브라우저 세션의 실제 자료에 연결했습니다.');}}
+        if(action==='open-original'){const item=itemById(state.selectedId);if(item)toast('실제 파일 정보',item.relativePath||item.original);}
+        if(action==='node-results'){const selected=itemById(state.selectedId);if(selected)submitSearch(selected.title);}
+      }
+
+      function readableTextFile(file,ext){
+        return file.size<=2*1024*1024&&(['TXT','MD','CSV','JSON','XML','HTML','HTM','JS','TS','JAVA','PY','C','CPP','H','CSS','YAML','YML'].includes(ext)||/^text\//.test(file.type));
+      }
+      function itemType(ext){
+        if(['JPG','JPEG','PNG','WEBP','GIF'].includes(ext))return 'image';
+        if(['XLS','XLSX','CSV'].includes(ext))return 'sheet';
+        if(ext==='MD')return 'markdown';
+        return 'doc';
+      }
+      async function buildItem(file,{handle=null,relativePath=''}={}){
+        const original=file.name||'이름 없는 파일',ext=(original.split('.').pop()||'FILE').toUpperCase();
+        let content='';
+        if(readableTextFile(file,ext)){try{content=await file.text();}catch{}}
+        const id=`local-${file.lastModified||Date.now()}-${file.size}-${normalize(relativePath||original)}`;
+        return {id,title:original.replace(/\.[^.]+$/,''),original,ext,kind:'실제 로컬 파일',domain:'로컬',domainClass:'',saved:'방금',date:new Date(file.lastModified||Date.now()).toISOString(),status:'READY',state:'검색 가능',summary:content?summarizeText(content):'실제 파일 메타데이터가 연결되었습니다. 이 형식의 본문은 Docker 로컬 파서 연결 후 검색됩니다.',tags:[ext],location:relativePath||original,snippet:'',type:itemType(ext),content,relativePath:relativePath||original,size:file.size,lastModified:file.lastModified,file,handle,notes:''};
+      }
+      async function addActualFiles(entries,{replace=false,sourceName='선택한 파일'}={}){
+        if(replace){items.splice(0,items.length);state.jobs.splice(0,state.jobs.length);}
+        let added=0;
+        for(const entry of entries){
+          const item=await buildItem(entry.file,{handle:entry.handle,relativePath:entry.relativePath});
+          const existing=items.findIndex(x=>x.id===item.id);
+          if(existing>=0)items[existing]=item;else{items.unshift(item);added++;}
+        }
+        if(items.length&&!items.some(item=>item.id===state.selectedId))state.selectedId=items[0].id;
+        state.sourceFolderName=sourceName;
+        state.storagePath=sourceName;
+        state.pathStatus='success';
+        state.jobs.unshift({id:`job-${Date.now()}`,itemId:null,title:`${sourceName} 자료 연결`,ext:'LOCAL',stage:`실제 파일 ${added}개 연결 완료`,progress:100,step:5,status:'done',elapsed:'방금 완료'});
+        return added;
+      }
+      async function simulateFiles(files) {
+        if(!files.length)return;
+        const entries=files.map(file=>({file,handle:null,relativePath:file.webkitRelativePath||file.name}));
+        const sourceName=files[0].webkitRelativePath?.split('/')[0]||'직접 선택한 파일';
+        const added=await addActualFiles(entries,{sourceName});
+        state.route='inbox';render();toast('실제 PC 자료를 연결했습니다',`${added}개 파일을 검색할 수 있습니다.`);filePicker.value='';folderPicker.value='';
+      }
+      async function walkDirectory(directoryHandle,prefix='',result=[]){
+        for await(const [name,handle] of directoryHandle.entries()){
+          if(result.length>=5000)break;
+          const relative=prefix?`${prefix}/${name}`:name;
+          if(handle.kind==='directory')await walkDirectory(handle,relative,result);
+          else {try{result.push({file:await handle.getFile(),handle,relativePath:relative});}catch{}}
+        }
+        return result;
+      }
+      async function connectLocalFolder(){
+        try{
+          if('showDirectoryPicker' in window){
+            const directoryHandle=await window.showDirectoryPicker({mode:'read'});
+            const entries=await walkDirectory(directoryHandle);
+            const added=await addActualFiles(entries,{replace:true,sourceName:directoryHandle.name});
+            state.sourceDirectoryHandle=directoryHandle;state.route='inbox';render();
+            toast('실제 로컬 폴더를 연결했습니다',`${directoryHandle.name} · ${added}개 파일`);
+          }else folderPicker.click();
+        }catch(error){if(error?.name!=='AbortError')toast('폴더를 연결하지 못했습니다',error?.message||'브라우저 권한을 확인하세요.','error');}
+      }
+      function isOrganizeCommand(query){
+        const compact=normalize(query);
+        return compact.includes('폴더')&&(/모아|모으|놔줘|놓아|정리/.test(query));
+      }
+      function commandTopic(query){
+        return query.replace(/["']/g,' ').replace(/관련된?|내용들?|파일들?|자료들?|하나의|폴더(?:에|로)?|모아서|모아줘|모아|놔줘|놓아줘|정리해줘|바탕\s*화면(?:에)?/g,' ').replace(/\s+/g,' ').trim()||'관련 자료';
+      }
+      function organizeMatches(topic){
+        const compact=normalize(topic);
+        if(compact.includes('네트워크프로그래밍')){
+          const networkTerms=['네트워크','network','socket','소켓','tcp','udp','server','client','서버','클라이언트'];
+          return items.filter(item=>{const hay=`${item.title} ${item.original} ${item.relativePath||''} ${item.content||''}`.toLowerCase();return networkTerms.some(term=>hay.includes(term));});
+        }
+        return searchItems(topic);
+      }
+      async function prepareOrganizeCommand(query){
+        state.query=query;
+        if(!items.length){
+          modalRoot.innerHTML=`<div class="modal-backdrop"><div class="modal" role="dialog" aria-modal="true"><h2>먼저 실제 자료 폴더를 연결하세요</h2><p>일반 HTML은 허용받지 않은 PC 폴더를 검색할 수 없습니다. 자료가 있는 폴더를 직접 선택하면 명령을 이어서 실행합니다.</p><div class="setup-note">사용자 자료는 OneDrive와 바탕화면에 있어도 사용할 수 있습니다. DropMyInfo 내부 데이터만 별도의 로컬 경로에 저장합니다.</div><div class="modal-actions"><button class="ghost-btn" id="command-cancel">취소</button><button class="primary-btn" id="command-connect">자료 폴더 연결</button></div></div></div>`;
+          modalRoot.querySelector('#command-cancel').onclick=()=>modalRoot.innerHTML='';
+          modalRoot.querySelector('#command-connect').onclick=async()=>{modalRoot.innerHTML='';await connectLocalFolder();if(items.length)prepareOrganizeCommand(query);};
+          return;
+        }
+        const topic=commandTopic(query),matches=organizeMatches(topic);
+        modalRoot.innerHTML=`<div class="modal-backdrop"><div class="modal" role="dialog" aria-modal="true"><h2>관련 실제 파일을 새 폴더로 복사</h2><p><strong>${escapeHtml(topic)}</strong> 기준으로 실제 파일 ${matches.length}개를 찾았습니다.</p><div class="setup-note">원본은 그대로 두고 복사본만 만듭니다. 바탕화면이나 OneDrive를 포함해 원하는 사용자 폴더를 다음 단계에서 선택할 수 있습니다.</div><div style="max-height:220px;overflow:auto;margin-top:14px">${matches.length?matches.map(item=>`<div class="field-value">• ${escapeHtml(item.relativePath||item.original)}</div>`).join(''):'<p class="section-sub">일치하는 파일이 없습니다. 다른 표현으로 검색하세요.</p>'}</div><div class="modal-actions"><button class="ghost-btn" id="organize-cancel">취소</button><button class="primary-btn" id="organize-run" ${matches.length?'':'disabled'}>대상 폴더 선택</button></div></div></div>`;
+        modalRoot.querySelector('#organize-cancel').onclick=()=>modalRoot.innerHTML='';
+        modalRoot.querySelector('#organize-run').onclick=()=>executeOrganizeCopy(matches,topic,query);
+      }
+      async function executeOrganizeCopy(matches,topic,query){
+        if(!('showDirectoryPicker' in window)){toast('이 브라우저에서는 폴더 복사를 지원하지 않습니다','Chrome 또는 Edge에서 파일 시스템 접근 권한을 허용하세요.','error');return;}
+        try{
+          modalRoot.innerHTML='';
+          const destination=await window.showDirectoryPicker({mode:'readwrite'});
+          if(!window.confirm(`선택한 “${destination.name}” 폴더에 관련 파일의 복사본을 만들까요?\n\n원본 파일은 이동하거나 삭제하지 않습니다.`))return;
+          const safeTopic=topic.replace(/[<>:"/\\|?*]/g,' ').replace(/\s+/g,'_').slice(0,42)||'관련_자료';
+          const stamp=new Date().toISOString().slice(0,10).replace(/-/g,'');
+          const output=await destination.getDirectoryHandle(`DropMyInfo_${safeTopic}_${stamp}`,{create:true});
+          const used=new Set();let copied=0;
+          for(const item of matches){
+            const file=item.handle?await item.handle.getFile():item.file;if(!file)continue;
+            let name=file.name,counter=2;const dot=name.lastIndexOf('.'),base=dot>0?name.slice(0,dot):name,ext=dot>0?name.slice(dot):'';
+            while(used.has(name)){name=`${base}_${counter++}${ext}`;}used.add(name);
+            const target=await output.getFileHandle(name,{create:true}),writable=await target.createWritable();
+            await writable.write(file);await writable.close();copied++;
+          }
+          state.commandHistory.unshift({query,topic,count:copied,folder:output.name,at:new Date().toISOString()});
+          toast('관련 실제 파일을 복사했습니다',`${output.name} · ${copied}개 · 원본 유지`);
+          modalRoot.innerHTML=`<div class="modal-backdrop"><div class="modal" role="dialog" aria-modal="true"><h2>정리 완료</h2><p>실제 파일 ${copied}개를 <strong>${escapeHtml(output.name)}</strong> 폴더에 복사했습니다.</p><div class="setup-note">원본 파일은 이동하거나 삭제하지 않았습니다. 대상은 사용자가 직접 선택한 사용자 폴더입니다.</div><div class="modal-actions"><button class="primary-btn" id="organize-done">확인</button></div></div></div>`;
+          modalRoot.querySelector('#organize-done').onclick=()=>modalRoot.innerHTML='';
+        }catch(error){if(error?.name!=='AbortError')toast('파일을 정리하지 못했습니다',error?.message||'대상 폴더 권한을 확인하세요.','error');}
+      }
+
+      function openRetry(job) {
+        modalRoot.innerHTML=`<div class="modal-backdrop"><div class="modal" role="dialog" aria-modal="true" aria-labelledby="retry-title"><h2 id="retry-title">다시 처리하기</h2><p>${escapeHtml(job.title)}의 원본은 이미 로컬 저장소에 안전하게 보관되어 있습니다.</p><div class="job-error" style="margin-top:0"><div><strong>중단 원인</strong><p>${escapeHtml(job.error||'내용을 읽는 중 일시적인 오류가 발생했습니다.')}</p></div></div><div class="field" style="margin-top:16px"><label for="retry-method">재시도 방법</label><select id="retry-method" class="select"><option>이미지 밝기·대비 보정 후 OCR 다시 실행</option><option>OCR 언어를 한국어 + 영어로 고정</option><option>원문 저장만 유지하고 분석 건너뛰기</option></select></div><div class="setup-note" style="margin-top:14px">기존 원본과 사용자가 수정한 정보는 변경하지 않습니다.</div><div class="modal-actions"><button class="ghost-btn" id="retry-cancel">취소</button><button class="primary-btn" id="retry-ok">실패 단계부터 다시 시도</button></div></div></div>`;
+        modalRoot.querySelector('#retry-cancel').onclick=()=>modalRoot.innerHTML='';
+        modalRoot.querySelector('#retry-ok').onclick=()=>{modalRoot.innerHTML='';retryJob(job.id);};
+        setTimeout(()=>modalRoot.querySelector('#retry-ok')?.focus(),0);
+      }
+      function retryJob(jobId) {
+        const job=state.jobs.find(j=>j.id===jobId);if(!job)return;job.status='processing';job.progress=38;job.step=2;job.stage='보정된 이미지로 내용 추출·OCR 다시 실행 중';job.elapsed='방금 다시 시작';const item=items.find(i=>i.id===job.itemId);if(item){item.status='PROCESSING';item.state='OCR 다시 처리 중';item.progress=38;}render();toast('다시 처리를 시작했습니다','실패한 단계부터 진행하며 원본은 변경하지 않습니다.');let p=38;const timer=setInterval(()=>{p=Math.min(p+16,100);job.progress=p;job.step=p<62?2:p<78?3:p<94?4:5;job.stage=p<62?'내용 추출·OCR 다시 실행 중':p<78?'검색 색인 만드는 중':p<100?'요약·자동 분류 중':'검색 가능';if(item)item.progress=p;if(p>=100){clearInterval(timer);job.status='done';job.elapsed='방금 완료';if(item){item.status='READY';item.state='검색 가능';delete item.progress;}toast('재처리를 완료했습니다',`${job.title}을 이제 검색할 수 있습니다.`);}if(['jobs','home','inbox'].includes(state.route))render();},760);
+      }
+
+      function openAssistantCommand(){
+        modalRoot.innerHTML=`<div class="modal-backdrop"><div class="modal" role="dialog" aria-modal="true"><h2>컴퓨터 비서에게 작업 요청</h2><p>현재 프로토타입은 실제 파일 검색과 관련 파일 복사를 지원합니다.</p><div class="field"><label for="assistant-command-input">작업 내용</label><textarea id="assistant-command-input" class="note-content-input" placeholder="예: 네트워크프로그래밍 과제 관련된 내용들을 하나의 폴더 모아서 바탕화면에 놔줘"></textarea></div><div class="setup-note" style="margin-top:14px">파일 삭제·임의 프로그램 실행·셸 명령은 실행하지 않습니다.</div><div class="modal-actions"><button class="ghost-btn" id="assistant-command-cancel">취소</button><button class="primary-btn" id="assistant-command-run">분석 후 실행</button></div></div></div>`;
+        modalRoot.querySelector('#assistant-command-cancel').onclick=()=>modalRoot.innerHTML='';
+        modalRoot.querySelector('#assistant-command-run').onclick=()=>{const value=modalRoot.querySelector('#assistant-command-input').value.trim();if(!value)return;modalRoot.innerHTML='';submitSearch(value);};
+        setTimeout(()=>modalRoot.querySelector('#assistant-command-input')?.focus(),0);
+      }
+      function analyzeErrorText(value){
+        const text=value.toLowerCase();
+        if(/permission|access denied|권한|denied/.test(text))return '권한 또는 접근 제한 가능성이 있습니다. 대상 경로의 읽기·쓰기 권한과 파일 사용 중 여부를 확인하세요.';
+        if(/not found|enoent|찾을 수 없|없습니다/.test(text))return '파일·프로그램·경로를 찾지 못한 오류로 보입니다. 절대 경로, 파일명과 연결된 폴더 상태를 확인하세요.';
+        if(/timeout|timed out|시간 초과/.test(text))return '시간 초과 오류로 보입니다. 네트워크, 작업 크기, 응답 대기시간과 재시도 횟수를 확인하세요.';
+        if(/memory|out of memory|메모리/.test(text))return '메모리 부족 가능성이 있습니다. 큰 파일 처리 수와 동시 작업 수를 줄이고 PC 메모리 상태를 확인하세요.';
+        if(/docker|container/.test(text))return 'Docker 또는 컨테이너 관련 오류로 보입니다. 컨테이너 상태, bind mount 경로와 서비스 로그를 확인하세요.';
+        return '알려진 오류 패턴과 정확히 일치하지 않습니다. 오류가 발생한 작업, 시각, 파일 형식과 직전 동작을 함께 확인하세요.';
+      }
+      function openErrorAnalyzer(){
+        modalRoot.innerHTML=`<div class="modal-backdrop"><div class="modal" role="dialog" aria-modal="true"><h2>오류 로그 분석</h2><p>오류 메시지를 붙여 넣으면 브라우저 안에서 원인 단서를 확인합니다.</p><div class="field"><label for="error-log-input">오류 메시지</label><textarea id="error-log-input" class="note-content-input" placeholder="오류 메시지를 여기에 붙여 넣으세요"></textarea></div><div class="modal-actions"><button class="ghost-btn" id="error-log-cancel">취소</button><button class="primary-btn" id="error-log-run">로컬 분석</button></div></div></div>`;
+        modalRoot.querySelector('#error-log-cancel').onclick=()=>modalRoot.innerHTML='';
+        modalRoot.querySelector('#error-log-run').onclick=()=>{const value=modalRoot.querySelector('#error-log-input').value.trim();if(!value)return;state.errorAnalysis=analyzeErrorText(value);modalRoot.innerHTML='';state.route='assistant';state.assistantTool='errors';render();};
+        setTimeout(()=>modalRoot.querySelector('#error-log-input')?.focus(),0);
+      }
+
+      function openQuickAdd() {
+        modalRoot.innerHTML=`<div class="modal-backdrop"><div class="modal" role="dialog" aria-modal="true" aria-labelledby="quick-title"><h2 id="quick-title">자료 추가</h2><p>URL을 저장하거나, 직접 메모를 작성하거나, 파일과 Markdown을 선택할 수 있습니다.</p><div class="tabs"><button class="tab active" id="quick-url-tab">URL</button><button class="tab" id="quick-text-tab">텍스트 메모</button><button class="tab" id="quick-file-tab">파일 · .md</button></div><div class="field" style="margin-top:16px"><label for="quick-url">URL</label><input id="quick-url" class="input" placeholder="https://..."></div><div class="modal-actions"><button class="ghost-btn" data-action="close-modal">취소</button><button class="primary-btn" id="quick-save">저장하고 분석</button></div></div></div>`;
+        modalRoot.querySelector('[data-action="close-modal"]').onclick=()=>modalRoot.innerHTML='';
+        modalRoot.querySelector('#quick-text-tab').onclick=()=>openNoteEditor();
+        modalRoot.querySelector('#quick-file-tab').onclick=()=>{modalRoot.innerHTML='';filePicker.click();};
+        modalRoot.querySelector('#quick-save').onclick=()=>{const v=modalRoot.querySelector('#quick-url').value.trim();if(!v){modalRoot.querySelector('#quick-url').focus();return;}modalRoot.innerHTML='';addUrl(v);};
+        setTimeout(()=>modalRoot.querySelector('#quick-url')?.focus(),0);
+      }
+      function openNoteEditor() {
+        modalRoot.innerHTML=`<div class="modal-backdrop"><div class="modal" role="dialog" aria-modal="true" aria-labelledby="note-title"><h2 id="note-title">새 메모 작성</h2><p>간단히 적어 두면 제목·요약·분류를 만들고 바로 검색할 수 있게 저장합니다.</p><div class="note-form-grid"><div class="field"><label for="note-name">제목 <span style="font-weight:400">(비워 두면 첫 문장 사용)</span></label><input id="note-name" class="input" placeholder="예: 팀 프로젝트 아이디어"></div><div class="field"><label for="note-content">메모 내용</label><textarea id="note-content" class="note-content-input" placeholder="기억하고 싶은 내용을 자유롭게 작성하세요. Markdown 문법도 사용할 수 있습니다."></textarea></div><div class="field"><label for="note-tags">태그 <span style="font-weight:400">(선택, 쉼표로 구분)</span></label><input id="note-tags" class="input" placeholder="아이디어, 회의, 할 일"></div></div><div class="modal-actions"><button class="ghost-btn" id="note-cancel">취소</button><button class="primary-btn" id="note-save">메모 저장</button></div></div></div>`;
+        modalRoot.querySelector('#note-cancel').onclick=()=>modalRoot.innerHTML='';
+        modalRoot.querySelector('#note-save').onclick=()=>{const content=modalRoot.querySelector('#note-content').value.trim();if(!content){modalRoot.querySelector('#note-content').focus();return;}const typedTitle=modalRoot.querySelector('#note-name').value.trim(),tags=modalRoot.querySelector('#note-tags').value.split(',').map(t=>t.trim()).filter(Boolean);const id=`note-${Date.now()}`,title=typedTitle||content.split(/\r?\n/)[0].replace(/^#+\s*/, '').slice(0,54)||'새 메모';const item={id,title,original:'직접 작성한 메모',ext:'NOTE',kind:'직접 작성 메모',domain:'사용자 작성',domainClass:'idea',saved:'방금',date:new Date().toISOString(),status:'READY',state:'검색 가능',summary:summarizeText(content),tags:tags.length?tags:['메모'],location:'메모 본문',relativePath:'직접 작성한 메모',snippet:'',type:'note',content,size:0,notes:''};items.unshift(item);modalRoot.innerHTML='';state.selectedId=id;state.itemTab='summary';state.route='item';render();toast('메모를 저장했습니다','사용자가 직접 작성한 내용만 저장했습니다.');};
+        setTimeout(()=>modalRoot.querySelector('#note-name')?.focus(),0);
+      }
+      function addUrl(url) {
+        const id=`url-${Date.now()}`,host=(()=>{try{return new URL(url).hostname.replace(/^www\./,'');}catch{return url;}})();const item={id,title:host,original:url,ext:'URL',kind:'사용자가 저장한 URL',domain:'사용자 입력',domainClass:'',saved:'방금',date:new Date().toISOString(),status:'READY',state:'URL 저장됨',summary:'사용자가 직접 입력한 URL입니다. 가상 웹 본문은 생성하지 않습니다.',tags:['URL'],location:url,relativePath:url,snippet:'',type:'web',content:'',size:0,notes:''};items.unshift(item);state.selectedId=id;state.route='inbox';render();toast('URL을 저장했습니다','사용자가 직접 입력한 주소만 저장했습니다.');
+      }
+      function summarizeText(value='') { const clean=String(value).replace(/```[\s\S]*?```/g,' ').replace(/[#>*_`\-\[\]()]/g,' ').replace(/\s+/g,' ').trim();return clean?`${clean.slice(0,150)}${clean.length>150?'…':''}`:'내용이 없는 메모입니다.'; }
+      function openConfirm(title,desc,confirmText,onConfirm,danger=false) {
+        modalRoot.innerHTML=`<div class="modal-backdrop"><div class="modal" role="dialog" aria-modal="true" aria-labelledby="confirm-title"><h2 id="confirm-title">${title}</h2><p>${desc}</p><div class="modal-actions"><button class="ghost-btn" id="confirm-cancel">취소</button><button class="${danger?'danger-btn':'primary-btn'}" id="confirm-ok">${confirmText}</button></div></div></div>`;
+        modalRoot.querySelector('#confirm-cancel').onclick=()=>modalRoot.innerHTML='';modalRoot.querySelector('#confirm-ok').onclick=()=>{modalRoot.innerHTML='';onConfirm();};
+        setTimeout(()=>modalRoot.querySelector('#confirm-cancel')?.focus(),0);
+      }
+      function initGraph() {
+        const stage=document.getElementById('graph-stage');if(!stage||!items.length)return;
+        if(state.exploreMode==='2d'||!window.THREE){draw2D(stage);return;}
+        stage.innerHTML='<canvas id="three-canvas" aria-label="연결한 실제 파일의 3차원 구조"></canvas>';
+        const canvas=stage.querySelector('canvas'),renderer=new THREE.WebGLRenderer({canvas,antialias:true,alpha:true});renderer.setPixelRatio(Math.min(devicePixelRatio,1.5));
+        const scene=new THREE.Scene();scene.fog=new THREE.FogExp2(0x0c1220,.012);const camera=new THREE.PerspectiveCamera(50,1,.1,500);camera.position.set(0,2,58);
+        const group=new THREE.Group();scene.add(group);const clusters=clusterData(),nodes=[],mainNodes={};
+        clusters.forEach((cluster,ci)=>{
+          const angle=ci/Math.max(clusters.length,1)*Math.PI*2,center=[Math.cos(angle)*18,Math.sin(angle)*12,(ci%2?-3:3)],color=parseInt(cluster.color.slice(1),16);
+          const visibleItems=cluster.items.slice(0,30);
+          visibleItems.forEach((item,index)=>{
+            const main=index===0,geo=new THREE.SphereGeometry(main?1.6:.48,16,12),mat=new THREE.MeshBasicMaterial({color,transparent:true,opacity:main?1:.76}),mesh=new THREE.Mesh(geo,mat);
+            const a=index*2.399,d=main?0:3+Math.sqrt(index)*2.2;mesh.position.set(center[0]+Math.cos(a)*d,center[1]+Math.sin(a)*d*.62,center[2]+Math.sin(a*.7)*4);
+            mesh.userData={clusterKey:cluster.key,itemId:item.id,main};group.add(mesh);nodes.push(mesh);if(main)mainNodes[cluster.key]=mesh;
+          });
+        });
+        const labelLayer=document.getElementById('cluster-labels'),labelEls={};
+        clusters.forEach(cluster=>{const button=document.createElement('button');button.type='button';button.className='cluster-topic-label';button.style.setProperty('--cluster-color',cluster.color);button.innerHTML=`<strong>${escapeHtml(cluster.title)}</strong><small>${cluster.items.length}개 실제 파일</small><i class="label-swatch" aria-hidden="true"></i>`;button.onclick=()=>{const item=cluster.items[0];if(item){state.selectedId=item.id;state.selectedNode={title:cluster.title,type:'파일 유형',count:cluster.items.length,summary:'이번 세션에서 연결한 실제 파일만 포함합니다.'};document.querySelector('.explore-side.right').innerHTML=renderNodeSide();}};labelLayer.appendChild(button);labelEls[cluster.key]=button;});
+        const ray=new THREE.Raycaster(),mouse=new THREE.Vector2();let dragging=false,x=0,y=0,raf=0;
+        function size(){const rect=stage.getBoundingClientRect();renderer.setSize(rect.width,rect.height,false);camera.aspect=rect.width/rect.height;camera.updateProjectionMatrix();}size();const ro=new ResizeObserver(size);ro.observe(stage);
+        canvas.onpointerdown=e=>{dragging=true;x=e.clientX;y=e.clientY;canvas.setPointerCapture(e.pointerId);};
+        canvas.onpointermove=e=>{if(!dragging)return;group.rotation.y+=(e.clientX-x)*.006;group.rotation.x+=(e.clientY-y)*.004;x=e.clientX;y=e.clientY;};
+        canvas.onpointerup=e=>{dragging=false;const rect=canvas.getBoundingClientRect();mouse.x=((e.clientX-rect.left)/rect.width)*2-1;mouse.y=-((e.clientY-rect.top)/rect.height)*2+1;ray.setFromCamera(mouse,camera);const hit=ray.intersectObjects(nodes)[0];if(hit){const item=itemById(hit.object.userData.itemId);if(item){state.selectedId=item.id;state.selectedNode={title:item.title,type:'실제 파일',count:1,summary:item.relativePath||item.original};document.querySelector('.explore-side.right').innerHTML=renderNodeSide();}}};
+        canvas.addEventListener('wheel',e=>{e.preventDefault();camera.position.z=Math.max(28,Math.min(90,camera.position.z+e.deltaY*.035));},{passive:false});
+        function updateLabels(){const rect=stage.getBoundingClientRect();group.updateMatrixWorld(true);for(const [key,node] of Object.entries(mainNodes)){const p=new THREE.Vector3();node.getWorldPosition(p);p.project(camera);const label=labelEls[key];label.style.left=`${Math.max(95,Math.min(rect.width-95,(p.x*.5+.5)*rect.width))}px`;label.style.top=`${Math.max(95,Math.min(rect.height-65,(-p.y*.5+.5)*rect.height))}px`;}}
+        const reduce=matchMedia('(prefers-reduced-motion: reduce)').matches;function loop(){if(!document.body.contains(canvas)){ro.disconnect();renderer.dispose();return;}raf=requestAnimationFrame(loop);if(!dragging&&!reduce)group.rotation.y+=.0005;renderer.render(scene,camera);updateLabels();}loop();
+      }
+      function renderNodeSide(){
+        const item=itemById(state.selectedId);
+        if(!item)return '<div class="node-info"><p>실제 파일을 선택하세요.</p></div>';
+        return `<div class="node-info"><div class="node-hero"><span class="node-type">실제 로컬 파일</span><h3>${escapeHtml(item.title)}</h3><p>${escapeHtml(item.relativePath||item.original)}</p></div><div><h2>파일 정보</h2><div class="connection">${escapeHtml(item.ext)}<span>${item.size?formatBytes(item.size):'직접 작성 자료'}</span></div><div class="connection">수정 시각<span>${escapeHtml(formatDate(item.date))}</span></div></div><button class="primary-btn" data-item="${item.id}">자료 상세 보기</button><button class="soft-btn" data-action="node-results">이 파일명으로 검색</button></div>`;
+      }
+      function draw2D(stage){
+        const clusters=clusterData(),cx=450,cy=310,radius=210;
+        const nodes=clusters.map((cluster,index)=>{const a=index/Math.max(clusters.length,1)*Math.PI*2-Math.PI/2,x=cx+Math.cos(a)*radius,y=cy+Math.sin(a)*radius,r=42+Math.min(cluster.items.length,20);return svgNode(x,y,r,cluster.title,cluster.color,String(cluster.items.length),cluster.key);}).join('');
+        const lines=clusters.map((_,index)=>{const a=index/Math.max(clusters.length,1)*Math.PI*2-Math.PI/2,x=cx+Math.cos(a)*radius,y=cy+Math.sin(a)*radius;return `<line x1="${cx}" y1="${cy}" x2="${x}" y2="${y}"/>`;}).join('');
+        stage.innerHTML=`<svg viewBox="0 0 900 620" width="100%" height="100%" role="img" aria-label="연결한 실제 파일의 2차원 구조"><g stroke="#3d4b66" stroke-width="2" opacity=".7">${lines}</g><circle cx="${cx}" cy="${cy}" r="65" fill="#6558e8"/><text x="${cx}" y="${cy-3}" fill="white" text-anchor="middle" font-size="16" font-weight="700">실제 자료</text><text x="${cx}" y="${cy+20}" fill="white" text-anchor="middle" font-size="13">${items.length}개</text>${nodes}</svg>`;
+        stage.querySelectorAll('[data-svg-node]').forEach(node=>{const select=()=>{const cluster=clusters.find(x=>x.key===node.dataset.key),item=cluster?.items[0];if(item){state.selectedId=item.id;state.selectedNode={title:cluster.title,type:'파일 유형',count:cluster.items.length,summary:'실제 연결 파일만 포함합니다.'};document.querySelector('.explore-side.right').innerHTML=renderNodeSide();}};node.style.cursor='pointer';node.onclick=select;node.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();select();}};});
+      }
+      function svgNode(x,y,r,label,color,count,key){return `<g data-svg-node data-key="${key}" tabindex="0"><circle cx="${x}" cy="${y}" r="${r}" fill="${color}" opacity=".92"/><text x="${x}" y="${y-3}" fill="white" text-anchor="middle" font-size="15" font-weight="700">${escapeHtml(label)}</text><text x="${x}" y="${y+19}" fill="white" text-anchor="middle" font-size="12">${count}개</text></g>`;}
+
+      render();
+    })();
+  </script>
+</body>
+</html>
