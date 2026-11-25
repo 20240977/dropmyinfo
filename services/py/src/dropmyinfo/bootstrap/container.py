@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dropmyinfo.adapters.inbound.http.context import AppContext, utc_now
+from dropmyinfo.adapters.inbound.http.secrets import JobSecrets, read_internal_token
 from dropmyinfo.adapters.outbound.blobstore.filesystem import FileSystemBlobStore
 from dropmyinfo.adapters.outbound.filetype import MagicFileTypeDetector
 from dropmyinfo.adapters.outbound.postgres.db import PgInstallationRepository, make_engine
@@ -53,6 +54,8 @@ def build_context(settings: Settings, job_queue: JobQueue | None = None) -> AppC
             "capture": CaptureService(ingest_repo, blobs, queue, utc_now),
             "job_queue": queue,
             "redis_url": settings.redis_url,
+            "job_secrets": JobSecrets(),
+            "internal_token": read_internal_token(settings.config_dir),
         },
     )
 

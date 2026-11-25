@@ -121,7 +121,7 @@ def test_registry_prefers_dedicated_parsers() -> None:
     assert reg.find("text/plain", "MD").name == "markdown"  # type: ignore[union-attr]
     assert reg.find("text/plain", "CSV").name == "csv"  # type: ignore[union-attr]
     assert reg.find("application/msword", "DOC").name == "tika"  # type: ignore[union-attr]
-    assert reg.find("image/png", "PNG") is None  # 이미지는 OCR 단계 담당
+    assert reg.find("image/png", "PNG").name == "image"  # type: ignore[union-attr]  # 글자는 OCR 단계가 읽는다
 
 
 def test_safety_blocks_disguised_executable_and_zip_bomb(tmp_path: Path) -> None:
@@ -161,5 +161,32 @@ def test_isolated_runner_success_timeout_and_crash(tmp_path: Path) -> None:
             runner.run(Crash(), src(f))
         # 비정상 종료 뒤에도 다시 쓸 수 있다
         assert runner.run(Echo(), src(f)).blocks[0].text == "격리 실행"
+    finally:
+        runner.close()
+
+
+def test_extraction_errors_survive_process_boundary(tmp_path: Path) -> None:
+    import pickle
+
+    from reportlab.pdfgen import canvas
+
+    from dropmyinfo.adapters.outbound.extractors.pdf import PdfExtractor
+
+    e = pickle.loads(pickle.dumps(EncryptedDocument()))
+    assert isinstance(e, EncryptedDocument) and e.code == "EXTRACT_ENCRYPTED"
+    e2 = pickle.loads(pickle.dumps(ExtractionError("EXTRACT_CORRUPTED", "손상", True)))
+    assert (e2.code, e2.message, e2.retryable) == ("EXTRACT_CORRUPTED", "손상", True)
+
+    p = tmp_path / "locked.pdf"
+    c = canvas.Canvas(str(p), encrypt="pw")
+    c.drawString(72, 800, "secret text")
+    c.showPage()
+    c.save()
+    runner = IsolatedRunner(workers=1, timeout_s=30)
+    try:
+        with pytest.raises(EncryptedDocument):
+            runner.run(PdfExtractor(), src(p, "application/pdf"))
+        unlocked = Source(path=p, mime="application/pdf", ext="PDF", filename=p.name, password="pw")
+        assert "secret text" in runner.run(PdfExtractor(), unlocked).blocks[0].text
     finally:
         runner.close()

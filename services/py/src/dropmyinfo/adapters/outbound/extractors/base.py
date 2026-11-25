@@ -16,10 +16,17 @@ class ExtractionError(Exception):
         self.message = message
         self.retryable = retryable
 
+    def __reduce__(self) -> tuple[object, tuple[object, ...]]:
+        # 격리 프로세스에서 난 예외가 부모 프로세스로 넘어올 수 있게 한다
+        return (ExtractionError, (self.code, self.message, self.retryable))
+
 
 class EncryptedDocument(ExtractionError):
     def __init__(self) -> None:
         super().__init__("EXTRACT_ENCRYPTED", "암호가 걸린 문서입니다. 비밀번호를 입력하면 다시 처리합니다.")
+
+    def __reduce__(self) -> tuple[object, tuple[object, ...]]:
+        return (EncryptedDocument, ())
 
 
 @dataclass(frozen=True)

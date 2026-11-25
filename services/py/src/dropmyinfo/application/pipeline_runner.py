@@ -107,13 +107,15 @@ class PipelineRunner:
                 continue
             if step == "ocr":
                 self._store.move(job, step=step, processing_state=processing, now=self._clock())
-            self._store.record_step(
-                job.version_id,
-                step,
-                version,
-                {**result.output_ref, "outcome": result.outcome.value},
-                self._clock(),
-            )
+            if result.outcome not in _TERMINAL_OUTCOME:
+                # 암호 필요·격리 같은 중단 결과는 '끝난 단계'로 기록하지 않는다 → 비밀번호 입력 후 다시 실행
+                self._store.record_step(
+                    job.version_id,
+                    step,
+                    version,
+                    {**result.output_ref, "outcome": result.outcome.value},
+                    self._clock(),
+                )
             if result.outcome in _TERMINAL_OUTCOME:
                 self._store.finish(
                     job,

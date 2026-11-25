@@ -17,6 +17,7 @@ x-py: &py
     DMI_REDIS_URL: redis://redis:6379/0
     DMI_WORKER_CONCURRENCY: ${DMI_WORKER_CONCURRENCY:-2}
     DMI_TIKA_URL: http://tika:9998
+    DMI_OCR_URL: http://ocr:8100
   volumes:
     - ${DMI_DATA_ROOT:?start.ps1로 실행하세요}/config:/data/config
     - ${DMI_DATA_ROOT}/originals:/data/originals
@@ -102,6 +103,18 @@ services:
     restart: unless-stopped
     networks: [backend]
     mem_limit: 1g
+
+  ocr:
+    image: dropmyinfo-ocr:${DMI_VERSION:-dev}
+    build: { context: ../services/ocr }
+    restart: unless-stopped
+    networks: [backend]
+    mem_limit: 1g
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8100/health', timeout=5).status==200 else 1)"]
+      interval: 15s
+      timeout: 6s
+      retries: 10
 
 networks:
   frontend: {}

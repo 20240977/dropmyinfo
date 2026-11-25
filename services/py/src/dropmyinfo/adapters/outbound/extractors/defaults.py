@@ -6,6 +6,7 @@ import os
 
 from dropmyinfo.adapters.outbound.extractors.base import Extractor, ExtractorRegistry
 from dropmyinfo.adapters.outbound.extractors.docx import DocxExtractor
+from dropmyinfo.adapters.outbound.extractors.image import ImageExtractor
 from dropmyinfo.adapters.outbound.extractors.isolation import register_factory
 from dropmyinfo.adapters.outbound.extractors.pdf import PdfExtractor
 from dropmyinfo.adapters.outbound.extractors.sheets import CsvExtractor, XlsxExtractor
@@ -31,6 +32,7 @@ def all_extractors() -> list[Extractor]:
         XlsxExtractor(),
         CsvExtractor(),
         PptxExtractor(),
+        ImageExtractor(),
         PlainTextExtractor(),
         TikaExtractor(tika_url()),
     ]
@@ -43,6 +45,7 @@ def register_all() -> None:
     register_factory("xlsx", XlsxExtractor)
     register_factory("csv", CsvExtractor)
     register_factory("pptx", PptxExtractor)
+    register_factory("image", ImageExtractor)
     register_factory("text", PlainTextExtractor)
     register_factory("tika", lambda: TikaExtractor(tika_url()))
 

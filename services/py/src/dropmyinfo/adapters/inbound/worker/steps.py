@@ -3,7 +3,11 @@
 from __future__ import annotations
 
 import contextlib
+from collections.abc import Callable
+from datetime import datetime
 from pathlib import Path
+from typing import Protocol
+from uuid import UUID
 
 from dropmyinfo.adapters.outbound.extractors.base import (
     EncryptedDocument,
@@ -11,12 +15,17 @@ from dropmyinfo.adapters.outbound.extractors.base import (
     ExtractorRegistry,
     Source,
 )
+from dropmyinfo.adapters.outbound.extractors.image import make_thumbnail
 from dropmyinfo.adapters.outbound.extractors.isolation import IsolatedRunner
 from dropmyinfo.adapters.outbound.extractors.pdf import render_pdf_page
 from dropmyinfo.adapters.outbound.extractors.safety import UnsafeFile, check_file
+from dropmyinfo.adapters.outbound.ocr.client import OcrClient, OcrUnavailable
+from dropmyinfo.adapters.outbound.secrets_client import SecretFetcher
 from dropmyinfo.application.ports.blob_store import BlobStore
 from dropmyinfo.application.ports.pipeline import Outcome, StepContext, StepError, StepResult
-from dropmyinfo.domain.document import NormalizedDocument
+from dropmyinfo.domain.document import Block, NormalizedDocument
+from dropmyinfo.domain.sensitivity import is_sensitive
+from dropmyinfo.domain.summary import EMPTY_SUMMARY, local_summary
 
 
 def extract_path(normalized_dir: Path, version_id: object) -> Path:
@@ -45,8 +54,10 @@ class ExtractStep:
         normalized_dir: Path,
         previews_dir: Path,
         runner: IsolatedRunner | None = None,
+        secrets: SecretFetcher | None = None,
     ) -> None:
         self._runner = runner
+        self._secrets = secrets
         self._registry = registry
         self._blobs = blobs
         self._normalized = normalized_dir
@@ -71,6 +82,11 @@ class ExtractStep:
         if extractor is None:
             save_doc(out, NormalizedDocument(blocks=(), metadata={"unsupported": True}))
             return StepResult(Outcome.UNSUPPORTED, {"path": str(out), "blocks": 0})
+        if ctx.options.get("needs_secret") and "password" not in ctx.options:
+            password = self._secrets.take_password(job.id) if self._secrets else None
+            if not password:
+                return StepResult(Outcome.NEEDS_PASSWORD)
+            ctx.options["password"] = password  # 이번 실행 메모리에서만 쓴다 (OCR 단계도 사용)
         src = Source(
             path=self._blobs.path_of(job.blob_sha256),
             mime=job.mime,
@@ -85,6 +101,10 @@ class ExtractStep:
         except ExtractionError as err:
             raise StepError(err.code, err.message, err.retryable) from err
         save_doc(out, doc)
+        thumb = self._previews / job.blob_sha256 / "thumb.png"
+        if extractor.name == "image":
+            with contextlib.suppress(Exception):
+                make_thumbnail(src.path, thumb)
         if extractor.name == "pdf":
             with contextlib.suppress(Exception):
                 render_pdf_page(
@@ -100,4 +120,173 @@ class ExtractStep:
                 "extractor": f"{extractor.name}@{extractor.version}",
             },
             warnings=doc.warnings,
+        )
+
+
+def ocr_path(normalized_dir: Path, version_id: object) -> Path:
+    return normalized_dir / str(version_id) / "ocr.json"
+
+
+LOW_CONFIDENCE = 40.0
+
+
+class OcrStep:
+    """이미지와 텍스트가 없는 PDF 쪽만 OCR한다. 결과는 ocr.json에 저장하고 정규화 단계가 합친다.
+
+    재시도 방법(작업 옵션 retry_method): enhance(밝기·대비 보정), layout(페이지 레이아웃 분석),
+    skip(원문만 유지하고 OCR 건너뛰기)
+    """
+
+    version = "ocr:tesseract-best@1"
+
+    def __init__(self, client: OcrClient, blobs: BlobStore, normalized_dir: Path) -> None:
+        self._client = client
+        self._blobs = blobs
+        self._normalized = normalized_dir
+
+    def __call__(self, ctx: StepContext) -> StepResult:
+        job = ctx.job
+        doc = load_extracted(self._normalized, job.version_id)
+        if doc is None or not doc.needs_ocr_pages:
+            return StepResult(Outcome.SKIP)
+        method = str(ctx.options.get("retry_method") or "")
+        if method == "skip":
+            return StepResult(Outcome.SKIP)
+        enhance = method == "enhance"
+        psm = 3 if method == "layout" else 4
+        assert job.blob_sha256
+        path = self._blobs.path_of(job.blob_sha256)
+        blocks: list[Block] = []
+        confs: list[float] = []
+        try:
+            if doc.metadata.get("image"):
+                res = self._client.ocr(path.read_bytes(), enhance=enhance, psm=psm)
+                confs.append(float(res.get("mean_conf") or 0))
+                for r in res.get("regions", []):
+                    blocks.append(
+                        Block(
+                            "ocr_region",
+                            r["text"],
+                            {"type": "image_ocr", "bbox": r["bbox"]},
+                            {"conf": r["conf"]},
+                        )
+                    )
+            else:
+                for page in doc.needs_ocr_pages:
+                    png = render_pdf_png(path, page, ctx.options.get("password"))
+                    res = self._client.ocr(png, enhance=enhance, psm=psm)
+                    if res.get("regions"):
+                        confs.append(float(res.get("mean_conf") or 0))
+                    for r in res.get("regions", []):
+                        blocks.append(
+                            Block(
+                                "ocr_region",
+                                r["text"],
+                                {"type": "pdf_page", "page": page, "bbox": r["bbox"], "ocr": True},
+                                {"conf": r["conf"]},
+                            )
+                        )
+        except OcrUnavailable as exc:
+            raise StepError(
+                "OCR_FAILED", "이미지 글자를 읽는 서비스에 연결하지 못했습니다.", retryable=True
+            ) from exc
+        mean = round(sum(confs) / len(confs), 1) if confs else 0.0
+        warnings: tuple[str, ...] = ()
+        if blocks and mean < LOW_CONFIDENCE:
+            warnings = ("글자 인식 신뢰도가 낮습니다. 밝기·대비 보정 후 다시 시도할 수 있습니다.",)
+        out = ocr_path(self._normalized, job.version_id)
+        save_doc(
+            out, NormalizedDocument(blocks=tuple(blocks), metadata={"mean_conf": mean}, warnings=warnings)
+        )
+        return StepResult(
+            Outcome.PARTIAL if warnings else Outcome.OK,
+            {"path": str(out), "regions": len(blocks), "mean_conf": mean, "method": method or "default"},
+            warnings=warnings,
+        )
+
+
+def render_pdf_png(path: Path, page: int, password: object = None) -> bytes:
+    import io
+
+    import pypdfium2 as pdfium
+
+    doc = pdfium.PdfDocument(str(path), password=str(password) if password else None)
+    try:
+        pg = doc[page - 1]
+        scale = 1700 / max(pg.get_width(), 1)
+        buf = io.BytesIO()
+        pg.render(scale=scale).to_pil().convert("L").save(buf, "PNG")
+        pg.close()
+        return buf.getvalue()
+    finally:
+        doc.close()
+
+
+class ContentStore(Protocol):
+    def replace_blocks(
+        self,
+        item_id: UUID,
+        version_id: UUID,
+        processor_version: str,
+        blocks: list[Block],
+        summary: str,
+        sensitive: bool,
+        now: datetime,
+    ) -> list[UUID]: ...
+
+
+def merge_documents(extracted: NormalizedDocument | None, ocr: NormalizedDocument | None) -> list[Block]:
+    """추출 블록과 OCR 블록을 원문 순서(PDF는 쪽 순서)로 합친다."""
+    base = list(extracted.blocks) if extracted else []
+    extra = list(ocr.blocks) if ocr else []
+    if not extra:
+        return base
+    if not base:
+        return extra
+
+    def page(b: Block) -> int:
+        return int(b.location.get("page") or 0)
+
+    if any("page" in b.location for b in base + extra):
+        return sorted(base + extra, key=page)  # 같은 쪽 안에서는 기존 순서 유지 (안정 정렬)
+    return base + extra
+
+
+class NormalizeStep:
+    """블록 저장, 로컬 요약, 민감정보 판정. 일부 실패(경고)가 있으면 부분 성공."""
+
+    version = "normalize@1"
+
+    def __init__(self, content: ContentStore, normalized_dir: Path, clock: Callable[[], datetime]) -> None:
+        self._content = content
+        self._normalized = normalized_dir
+        self._clock = clock
+
+    def __call__(self, ctx: StepContext) -> StepResult:
+        job = ctx.job
+        extracted = load_extracted(self._normalized, job.version_id)
+        ocr_file = ocr_path(self._normalized, job.version_id)
+        ocr = NormalizedDocument.from_json(ocr_file.read_text("utf-8")) if ocr_file.is_file() else None
+        blocks = [b for b in merge_documents(extracted, ocr) if b.text.strip()]
+        full = "\n".join(b.text for b in blocks)
+        summary = local_summary(full)
+        if not summary:
+            meta = extracted.metadata if extracted else {}
+            kind = (
+                "image"
+                if meta.get("image")
+                else "unsupported"
+                if meta.get("unsupported")
+                else ("url" if job.item_kind == "url" else "default")
+            )
+            summary = EMPTY_SUMMARY[kind]
+        sensitive = is_sensitive(full)
+        self._content.replace_blocks(
+            job.item_id, job.version_id, self.version, blocks, summary, sensitive, self._clock()
+        )
+        warnings = tuple((extracted.warnings if extracted else ()) + (ocr.warnings if ocr else ()))
+        return StepResult(
+            Outcome.PARTIAL if warnings and blocks else Outcome.OK,
+            {"blocks": len(blocks), "chars": len(full), "sensitive": sensitive},
+            warnings=warnings,
         )

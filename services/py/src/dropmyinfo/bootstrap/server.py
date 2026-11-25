@@ -9,7 +9,7 @@ from fastapi import FastAPI
 
 from dropmyinfo.adapters.inbound.http.app import create_app
 from dropmyinfo.adapters.inbound.http.logging import configure_logging
-from dropmyinfo.adapters.inbound.http.routes import events, ingest, overview
+from dropmyinfo.adapters.inbound.http.routes import events, ingest, internal, items, overview
 from dropmyinfo.bootstrap.container import build_context
 from dropmyinfo.bootstrap.migrate import run_migrations
 from dropmyinfo.bootstrap.settings import get_settings
@@ -18,7 +18,10 @@ from dropmyinfo.bootstrap.settings import get_settings
 def build_app() -> FastAPI:
     settings = get_settings()
     configure_logging("api", settings.log_level, settings.data_dir / "logs")
-    return create_app(build_context(settings), extra_routers=(overview.router, ingest.router, events.router))
+    return create_app(
+        build_context(settings),
+        extra_routers=(overview.router, ingest.router, events.router, items.router, internal.router),
+    )
 
 
 def run_server() -> None:

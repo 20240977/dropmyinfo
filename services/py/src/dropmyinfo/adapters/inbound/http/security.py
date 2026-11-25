@@ -70,7 +70,8 @@ class SecurityMiddleware(BaseHTTPMiddleware):
 
     def _check(self, request: Request, path: str) -> JSONResponse | None:
         host = request.headers.get("host", "")
-        if path not in HOST_EXEMPT and host not in self.ctx.allowed_hosts:
+        exempt = path in HOST_EXEMPT or path.startswith("/api/v1/internal/")
+        if not exempt and host not in self.ctx.allowed_hosts:
             return self._deny(request, 421, "HOST_NOT_ALLOWED", "허용되지 않은 주소로 접근했습니다.")
 
         if request.method in UNSAFE_METHODS:
@@ -87,7 +88,7 @@ class SecurityMiddleware(BaseHTTPMiddleware):
                 )
 
         snap = self.ctx.gate_snapshot
-        gate_open = snap is not None and snap.decision.state is GateState.READY
+        gate_open = (snap is not None and snap.decision.state is GateState.READY) or exempt
         if path.startswith("/api/") and path not in GATE_ALLOWED and not gate_open:
             return self._deny(request, 503, "SYSTEM_GATE_BLOCKED", "저장 위치 확인이 필요합니다.")
         return None
