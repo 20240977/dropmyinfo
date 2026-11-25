@@ -25,11 +25,16 @@ export function QuickAddModal() {
     }
     setBusy(true)
     try {
-      await api('/ingest/url', { method: 'POST', body: { url: value } })
+      const res = await api<{ item_id: string; duplicate: boolean }>('/ingest/url', { method: 'POST', body: { url: value } })
       close()
       await qc.invalidateQueries()
-      navigate('/inbox')
-      toast('URL을 저장했습니다', '사용자가 직접 입력한 주소만 저장했습니다.')
+      if (res.duplicate) {
+        navigate(`/items/${res.item_id}`)
+        toast('이미 저장한 URL입니다', '같은 주소를 새로 만들지 않고 기존 자료를 열었습니다.')
+      } else {
+        navigate('/inbox')
+        toast('URL을 저장했습니다', '사용자가 직접 입력한 주소만 저장했습니다.')
+      }
     } catch (e) {
       toast('URL을 저장하지 못했습니다', e instanceof ApiError ? e.message : '다시 시도하세요.', 'error')
     } finally {

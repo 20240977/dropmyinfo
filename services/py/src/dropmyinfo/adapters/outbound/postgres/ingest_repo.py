@@ -153,9 +153,9 @@ class PgIngestRepository:
             await conn.execute(
                 text(
                     """
-                    INSERT INTO items (id, item_kind, format_cluster, ext, system_title, current_version_id,
+                    INSERT INTO items (id, item_kind, format_cluster, ext, system_title, user_title, current_version_id,
                       processing_state, ai_state, saved_at, updated_at)
-                    VALUES (:id, :kind, :cluster, :ext, :title, :vid, :state, 'AI_NOT_REQUESTED', :now, :now)
+                    VALUES (:id, :kind, :cluster, :ext, :title, :utitle, :vid, :state, 'AI_NOT_REQUESTED', :now, :now)
                     """
                 ),
                 {
@@ -164,6 +164,7 @@ class PgIngestRepository:
                     "cluster": new.format_cluster,
                     "ext": new.ext,
                     "title": new.system_title,
+                    "utitle": new.user_title,
                     "vid": new.version_id,
                     "state": new.processing_state,
                     "now": now,

@@ -1,6 +1,8 @@
+import { useQuery } from '@tanstack/react-query'
 import { useSearchParams } from 'react-router-dom'
+import { api } from '../api/client'
 import { useOverview } from '../api/queries'
-import { FieldRow, PageHead } from '../components/common'
+import { FieldRow, PageHead, formatDate } from '../components/common'
 import { useFileActions } from '../features/ingest/fileActions'
 import { Shell } from '../shell/Shell'
 
@@ -32,6 +34,30 @@ export function SettingsPage() {
         </section>
       </div>
     </Shell>
+  )
+}
+
+type Source = { id: string; kind: string; display_name: string; last_scanned_at: string | null; file_count: number }
+
+// 연결 폴더 목록과 다시 스캔 (구현설계서 7.4)
+function SourceList() {
+  const { data } = useQuery({ queryKey: ['sources'], queryFn: () => api<{ sources: Source[] }>('/sources') })
+  const { rescan } = useFileActions()
+  const dirs = (data?.sources ?? []).filter((s) => s.kind === 'directory')
+  if (!dirs.length) return null
+  return (
+    <div className="field-list" style={{ marginTop: 14 }}>
+      {dirs.map((s) => (
+        <div className="field-label" key={s.id}>
+          <span>
+            {s.display_name} · {s.file_count.toLocaleString()}개 · {s.last_scanned_at ? `마지막 스캔 ${formatDate(s.last_scanned_at)}` : '스캔 전'}
+          </span>
+          <button className="text-link" onClick={() => rescan(s.id, s.display_name)}>
+            다시 스캔
+          </button>
+        </div>
+      ))}
+    </div>
   )
 }
 
@@ -103,6 +129,7 @@ function SettingsPanel({ tab }: { tab: string }) {
             파일 추가
           </button>
         </div>
+        <SourceList />
       </div>
       <div className="settings-section">
         <h3>프로젝트 저장 경계</h3>

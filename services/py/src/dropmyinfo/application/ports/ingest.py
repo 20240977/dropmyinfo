@@ -54,6 +54,7 @@ class NewItem:
     job_step: str
     tags: tuple[str, ...] = ()
     created_by: str = "system"
+    user_title: str | None = None
 
 
 @dataclass(frozen=True)

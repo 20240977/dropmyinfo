@@ -20,6 +20,7 @@ type Options = {
   truncated?: boolean
   onProgress?: (p: IngestProgress) => void
   pool?: Pick<HashPool, 'hash'>
+  confirmDuplicate?: (path: string) => Promise<'add_source' | 'new_item' | 'cancel'>
 }
 
 const RESUME_KEY = 'dmi-upload-resume'
@@ -149,6 +150,24 @@ export async function ingestFiles(files: LocalFile[], opts: Options): Promise<In
     res.results.forEach((r, idx) => results.set(batch[idx].relativePath, r))
   }
 
+  // 파일 하나만 넣었고 이미 있는 내용이면 사용자에게 처리 방식을 묻는다 (FR-ING-010)
+  let policy = opts.duplicatePolicy
+  if (hashed.length === 1 && opts.confirmDuplicate) {
+    const r = results.get(hashed[0].relativePath)
+    if (r && (r.result === 'duplicate_other' || r.result === 'duplicate_same_source')) {
+      const choice = await opts.confirmDuplicate(hashed[0].relativePath)
+      if (choice === 'cancel') {
+        p.phase = 'done'
+        emit()
+        return p
+      }
+      if (choice === 'new_item') {
+        policy = 'new_item'
+        results.set(hashed[0].relativePath, { ...r, result: 'new' })
+      }
+    }
+  }
+
   const toUpload: HashedFile[] = []
   const seen = new Set<string>()
   const links: HashedFile[] = []
@@ -175,7 +194,7 @@ export async function ingestFiles(files: LocalFile[], opts: Options): Promise<In
     try {
       const res = await uploadOne(f, {
         sourceId: opts.sourceId,
-        duplicatePolicy: opts.duplicatePolicy,
+        duplicatePolicy: policy,
         onBytes: (n) => {
           progressByFile.set(f.relativePath, n)
           p.uploadedBytes = [...progressByFile.values()].reduce((a, b) => a + b, 0)

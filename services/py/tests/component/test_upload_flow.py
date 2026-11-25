@@ -23,6 +23,7 @@ from dropmyinfo.adapters.outbound.filetype import MagicFileTypeDetector
 from dropmyinfo.adapters.outbound.postgres.db import make_engine
 from dropmyinfo.adapters.outbound.postgres.ingest_repo import PgIngestRepository
 from dropmyinfo.adapters.outbound.redis.job_queue import RecordingJobQueue
+from dropmyinfo.application.capture_service import CaptureService
 from dropmyinfo.application.gate_service import GateService, GateSnapshot
 from dropmyinfo.application.upload_service import UploadService
 from dropmyinfo.bootstrap.migrate import run_migrations
@@ -73,7 +74,11 @@ async def env(pg_url: str, tmp_path: Path) -> AsyncIterator[Env]:
         allowed_hosts=(HOST,),
         allowed_origins=(f"http://{HOST}",),
         clock=lambda: NOW,
-        services={"uploads": uploads, "ingest_repo": repo},
+        services={
+            "uploads": uploads,
+            "ingest_repo": repo,
+            "capture": CaptureService(repo, FileSystemBlobStore(tmp_path), queue, lambda: NOW),
+        },
     )
     app = create_app(ctx, extra_routers=(ingest.router,))
     ctx.gate_snapshot = GateSnapshot(GateDecision(GateState.READY, GateAction.NONE), "x")
@@ -267,3 +272,45 @@ async def test_rescan_marks_missing_paths(env: Env) -> None:
     )
     assert r.json() == {"missing": 0}
     assert await env.scalar("SELECT count(*) FROM item_sources WHERE missing_at IS NOT NULL") == 0
+
+
+async def test_note_without_title_uses_first_line_and_keeps_tags(env: Env) -> None:
+    r = await env.client.post(
+        "/api/v1/ingest/text",
+        json={
+            "title": "",
+            "body": "\n## 팀 프로젝트 아이디어\n자세한 내용",
+            "tags": ["아이디어", " 회의 ", "아이디어"],
+        },
+        headers=H,
+    )
+    assert r.status_code == 201, r.text
+    iid = r.json()["item_id"]
+    assert await env.scalar("SELECT display_title FROM items WHERE id = :i", i=iid) == "팀 프로젝트 아이디어"
+    assert await env.scalar("SELECT user_title FROM items WHERE id = :i", i=iid) is None
+    assert await env.scalar("SELECT item_kind FROM items WHERE id = :i", i=iid) == "note"
+    tags = await env.scalar("SELECT array_agg(t.name) FROM item_tags it JOIN tags t ON t.id = it.tag_id")
+    assert sorted(tags) == sorted(["아이디어", "회의"])
+    assert len(env.queue.items) == 1
+
+
+async def test_note_with_title_is_user_confirmed_and_empty_body_rejected(env: Env) -> None:
+    r = await env.client.post("/api/v1/ingest/text", json={"title": "내 제목", "body": "본문"}, headers=H)
+    assert (
+        await env.scalar("SELECT display_title FROM items WHERE id = :i", i=r.json()["item_id"]) == "내 제목"
+    )
+    r = await env.client.post("/api/v1/ingest/text", json={"body": "   "}, headers=H)
+    assert r.status_code == 422 and r.json()["code"] == "NOTE_EMPTY"
+
+
+async def test_url_saved_once_and_rejects_non_http(env: Env) -> None:
+    r = await env.client.post("/api/v1/ingest/url", json={"url": "https://WWW.Example.com/a?b=1"}, headers=H)
+    assert r.status_code == 201 and r.json()["duplicate"] is False
+    assert await env.scalar("SELECT display_title FROM items") == "example.com"
+    again = await env.client.post(
+        "/api/v1/ingest/url", json={"url": "https://www.example.com/a?b=1"}, headers=H
+    )
+    assert again.json()["duplicate"] is True
+    assert await env.scalar("SELECT count(*) FROM items") == 1
+    bad = await env.client.post("/api/v1/ingest/url", json={"url": "file:///C:/Windows/win.ini"}, headers=H)
+    assert bad.status_code == 422 and bad.json()["code"] == "URL_INVALID"

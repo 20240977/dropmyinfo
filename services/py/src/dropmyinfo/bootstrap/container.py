@@ -8,6 +8,7 @@ from dropmyinfo.adapters.outbound.filetype import MagicFileTypeDetector
 from dropmyinfo.adapters.outbound.postgres.db import PgInstallationRepository, make_engine
 from dropmyinfo.adapters.outbound.postgres.ingest_repo import PgIngestRepository
 from dropmyinfo.adapters.outbound.postgres.read_models import ReadModels
+from dropmyinfo.application.capture_service import CaptureService
 from dropmyinfo.application.gate_service import GateService
 from dropmyinfo.application.ports.ingest import JobQueue
 from dropmyinfo.application.upload_service import UploadService
@@ -48,6 +49,7 @@ def build_context(settings: Settings, job_queue: JobQueue | None = None) -> AppC
             "blobs": blobs,
             "ingest_repo": ingest_repo,
             "uploads": uploads,
+            "capture": CaptureService(ingest_repo, blobs, queue, utc_now),
             "job_queue": queue,
         },
     )

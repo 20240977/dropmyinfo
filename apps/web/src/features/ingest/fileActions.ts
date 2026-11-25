@@ -93,7 +93,13 @@ export function useFileActions() {
       }
       installUnloadGuard()
       try {
-        const p = await ingestFiles(files, { sourceId, sourceName, truncated, onProgress: setProgress })
+        const p = await ingestFiles(files, {
+          sourceId,
+          sourceName,
+          truncated,
+          onProgress: setProgress,
+          confirmDuplicate: useUi.getState().askDuplicate,
+        })
         await finish(p)
       } catch (e) {
         toast('자료를 연결하지 못했습니다', e instanceof Error ? e.message : '다시 시도하세요.', 'error')

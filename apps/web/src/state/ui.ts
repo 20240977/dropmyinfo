@@ -4,7 +4,12 @@ import { create } from 'zustand'
 export type ToastItem = { id: number; title: string; message: string; type: 'success' | 'error' }
 export type ModalName = 'quick-add' | 'note' | null
 
+export type DuplicatePrompt = { name: string; resolve: (c: 'add_source' | 'new_item' | 'cancel') => void }
+
 type UiState = {
+  duplicatePrompt: DuplicatePrompt | null
+  askDuplicate: (name: string) => Promise<'add_source' | 'new_item' | 'cancel'>
+  answerDuplicate: (c: 'add_source' | 'new_item' | 'cancel') => void
   sidebarOpen: boolean
   modal: ModalName
   toasts: ToastItem[]
@@ -19,6 +24,13 @@ type UiState = {
 let nextToast = 1
 
 export const useUi = create<UiState>((set, get) => ({
+  duplicatePrompt: null,
+  askDuplicate: (name) =>
+    new Promise((resolve) => set({ duplicatePrompt: { name, resolve } })),
+  answerDuplicate: (c) => {
+    get().duplicatePrompt?.resolve(c)
+    set({ duplicatePrompt: null })
+  },
   sidebarOpen: false,
   modal: null,
   toasts: [],

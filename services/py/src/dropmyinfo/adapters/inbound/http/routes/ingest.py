@@ -164,3 +164,25 @@ async def source_seen(request: Request, source_id: UUID, body: SeenIn) -> dict[s
     ctx = request.app.state.ctx
     missing = await ctx.service("ingest_repo").mark_seen(source_id, body.relative_paths, ctx.clock())
     return {"missing": missing}
+
+
+class NoteIn(BaseModel):
+    title: str | None = Field(default=None, max_length=200)
+    body: str = Field(max_length=1_000_000)
+    tags: list[str] = Field(default_factory=list, max_length=50)
+
+
+class UrlIn(BaseModel):
+    url: str = Field(min_length=1, max_length=4096)
+
+
+@router.post("/ingest/text", status_code=201)
+async def ingest_text(request: Request, body: NoteIn) -> dict[str, Any]:
+    svc = request.app.state.ctx.service("capture")
+    return await _guard(svc.create_note(body.title, body.body, body.tags))
+
+
+@router.post("/ingest/url", status_code=201)
+async def ingest_url(request: Request, body: UrlIn) -> dict[str, Any]:
+    svc = request.app.state.ctx.service("capture")
+    return await _guard(svc.create_url(body.url))
