@@ -18,6 +18,13 @@ dependencies = [
   "puremagic>=1.28",
   "python-multipart>=0.0.20",
   "psycopg[binary]>=3.2",
+  "pypdfium2>=4.30",
+  "python-docx>=1.1",
+  "markdown-it-py>=3.0",
+  "charset-normalizer>=3.4",
+  "pillow>=11.0",
+  "openpyxl>=3.1",
+  "python-pptx>=1.0",
 ]
 
 [project.scripts]
@@ -33,6 +40,7 @@ dev = [
   "import-linter>=2.1",
   "testcontainers[postgres]>=4.9",
   "pytest-cov>=6",
+  "reportlab>=4.2",
 ]
 
 [build-system]
@@ -99,7 +107,7 @@ forbidden_modules = ["fastapi", "sqlalchemy", "redis", "dramatiq", "httpx", "asy
 
 [[tool.mypy.overrides]]
 # 타입 정보가 없는 외부 라이브러리 경계
-module = ["dramatiq", "dramatiq.*"]
+module = ["dramatiq", "dramatiq.*", "pypdfium2", "pypdfium2.*", "puremagic", "reportlab.*", "docx.*", "markdown_it.*", "openpyxl", "openpyxl.*", "pptx", "pptx.*"]
 ignore_missing_imports = true
 
 [[tool.mypy.overrides]]

@@ -160,7 +160,6 @@ def test_retry_starts_from_failed_step_and_reuses_done_steps() -> None:
 
 def test_terminal_outcomes() -> None:
     for outcome, state in [
-        (Outcome.UNSUPPORTED, "UNSUPPORTED"),
         (Outcome.NEEDS_PASSWORD, "NEEDS_PASSWORD"),
         (Outcome.QUARANTINED, "QUARANTINED"),
     ]:
@@ -200,3 +199,21 @@ def test_reconciler_requeues_stale() -> None:
     queue = RecordingJobQueue()
     assert Reconciler(store, queue, lambda: NOW).run_once() == 1
     assert queue.items[0][1] == "ocr"
+
+
+def test_unsupported_still_indexes_metadata_then_ends_unsupported() -> None:
+    store = MemoryStore()
+    index = ok()
+    result = runner(store, {"extract": ok(outcome=Outcome.UNSUPPORTED), "index_text": index}).run(
+        store.job.id, "extract"
+    )
+    assert result == "unsupported"
+    assert index.calls == ["index_text"]
+    assert store.processing == "UNSUPPORTED"
+
+
+def test_recorded_outcome_survives_retry() -> None:
+    store = MemoryStore()
+    store.outputs[(store.job.version_id, "extract", "v1")] = {"outcome": "partial"}
+    runner(store, {"extract": ok(), "embed": ok()}).run(store.job.id, "extract")
+    assert store.processing == "PARTIAL_READY"

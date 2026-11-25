@@ -29,7 +29,6 @@ STALE_AFTER = timedelta(minutes=5)
 HEARTBEAT_EVERY = 30.0
 
 _TERMINAL_OUTCOME = {
-    Outcome.UNSUPPORTED: ProcessingState.UNSUPPORTED,
     Outcome.NEEDS_PASSWORD: ProcessingState.NEEDS_PASSWORD,
     Outcome.QUARANTINED: ProcessingState.QUARANTINED,
 }
@@ -72,6 +71,7 @@ class PipelineRunner:
 
     def _run_steps(self, job: JobInfo, start: str) -> str:
         partial = False
+        unsupported = False
         for step in STEPS[STEPS.index(start) :]:
             if self._store.is_cancelled(job.id):
                 return "cancelled"
@@ -85,8 +85,13 @@ class PipelineRunner:
                 self._store.move(job, step=step, processing_state=processing, now=self._clock())
                 self._events.notify()
             version = str(getattr(handler, "version", "v1"))
-            if self._store.step_done(job.version_id, step, version) is not None:
-                continue  # 이미 같은 처리기 버전으로 끝난 단계 → 재생성하지 않는다 (멱등)
+            done = self._store.step_done(job.version_id, step, version)
+            if done is not None:
+                # 이미 같은 처리기 버전으로 끝난 단계 → 재생성하지 않고 기록된 결과만 반영 (멱등)
+                prior = Outcome(done.get("outcome", Outcome.OK.value))
+                partial = partial or prior is Outcome.PARTIAL
+                unsupported = unsupported or prior is Outcome.UNSUPPORTED
+                continue
             try:
                 result = handler(ctx)
             except StepError as err:
@@ -102,18 +107,34 @@ class PipelineRunner:
                 continue
             if step == "ocr":
                 self._store.move(job, step=step, processing_state=processing, now=self._clock())
-            self._store.record_step(job.version_id, step, version, result.output_ref, self._clock())
+            self._store.record_step(
+                job.version_id,
+                step,
+                version,
+                {**result.output_ref, "outcome": result.outcome.value},
+                self._clock(),
+            )
             if result.outcome in _TERMINAL_OUTCOME:
                 self._store.finish(
                     job,
-                    job_state="succeeded" if result.outcome is Outcome.UNSUPPORTED else "failed",
+                    job_state="failed",
                     processing_state=_TERMINAL_OUTCOME[result.outcome].value,
                     now=self._clock(),
                 )
                 return result.outcome.value
             partial = partial or result.outcome is Outcome.PARTIAL
+            unsupported = unsupported or result.outcome is Outcome.UNSUPPORTED
             self._events.notify()
 
+        if unsupported:
+            # 미지원 형식도 원본·파일명·경로 검색은 제공한다 (FR-ING-007). 이후 단계는 메타데이터만 색인.
+            self._store.finish(
+                job,
+                job_state="succeeded",
+                processing_state=ProcessingState.UNSUPPORTED.value,
+                now=self._clock(),
+            )
+            return "unsupported"
         final = (
             ProcessingState.PARTIAL_READY.value if partial else settle_searchable(AiState(job.ai_state)).value
         )

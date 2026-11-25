@@ -16,6 +16,7 @@ x-py: &py
     DMI_DB_PASSWORD_FILE: /data/config/db-password
     DMI_REDIS_URL: redis://redis:6379/0
     DMI_WORKER_CONCURRENCY: ${DMI_WORKER_CONCURRENCY:-2}
+    DMI_TIKA_URL: http://tika:9998
   volumes:
     - ${DMI_DATA_ROOT:?start.ps1로 실행하세요}/config:/data/config
     - ${DMI_DATA_ROOT}/originals:/data/originals
@@ -95,6 +96,12 @@ services:
       interval: 5s
       timeout: 3s
       retries: 20
+
+  tika:
+    image: apache/tika:3.0.0.0
+    restart: unless-stopped
+    networks: [backend]
+    mem_limit: 1g
 
 networks:
   frontend: {}
