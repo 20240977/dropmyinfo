@@ -14,7 +14,7 @@ export default tseslint.config(
     plugins: { react, 'react-hooks': reactHooks, 'react-refresh': reactRefresh },
     rules: {
       ...reactHooks.configs.recommended.rules,
-      'react-refresh/only-export-components': ['warn', { allowConstantExport: true }],
+      'react-refresh/only-export-components': 'off',
       // 프로토타입의 innerHTML 렌더링에서 생긴 XSS 위험을 막는다 (구현설계서 16.4)
       'react/no-danger': 'error',
       'no-restricted-properties': ['error', { property: 'innerHTML', message: 'innerHTML 대신 React 렌더링을 사용하세요.' }],

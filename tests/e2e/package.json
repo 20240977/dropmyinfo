@@ -1,0 +1,14 @@
+{
+  "name": "dropmyinfo-e2e",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "playwright test",
+    "visual": "playwright test visual"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.49",
+    "pixelmatch": "^6.0.0",
+    "pngjs": "^7.0.0"
+  }
+}

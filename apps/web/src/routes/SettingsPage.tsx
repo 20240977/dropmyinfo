@@ -1,0 +1,116 @@
+import { useSearchParams } from 'react-router-dom'
+import { useOverview } from '../api/queries'
+import { FieldRow, PageHead } from '../components/common'
+import { useFileActions } from '../features/ingest/fileActions'
+import { Shell } from '../shell/Shell'
+
+// SCR-SET-001~006: 탭 순서 고정 (저장소, AI, 처리, 백업·내보내기, 시스템 상태)
+const TABS: Array<[string, string]> = [
+  ['storage', '저장소'],
+  ['ai', 'AI'],
+  ['processing', '처리'],
+  ['backup', '백업·내보내기'],
+  ['system', '시스템 상태'],
+]
+
+export function SettingsPage() {
+  const [params, setParams] = useSearchParams()
+  const tab = TABS.some(([k]) => k === params.get('tab')) ? params.get('tab')! : 'storage'
+  return (
+    <Shell>
+      <PageHead title="설정" sub="로컬 저장, AI 처리와 시스템 상태를 관리합니다." />
+      <div className="settings-layout">
+        <nav className="card settings-nav" aria-label="설정 탭">
+          {TABS.map(([key, label]) => (
+            <button key={key} className={tab === key ? 'active' : ''} aria-current={tab === key ? 'page' : undefined} onClick={() => setParams({ tab: key })}>
+              {label}
+            </button>
+          ))}
+        </nav>
+        <section className="card settings-content">
+          <SettingsPanel tab={tab} />
+        </section>
+      </div>
+    </Shell>
+  )
+}
+
+function SettingsPanel({ tab }: { tab: string }) {
+  const { overview } = useOverview()
+  const { connectFolder, pickFiles } = useFileActions()
+  if (tab === 'ai')
+    return (
+      <>
+        <div className="settings-section">
+          <h3>ChatGPT 플랜 연결</h3>
+          <p>가상의 AI 응답은 사용하지 않습니다. Sign in with ChatGPT로 사용자가 직접 연결한 구독 플랜만 사용합니다.</p>
+          <span className="state partial">미연결</span>
+        </div>
+        <div className="settings-section">
+          <h3>로컬 검색</h3>
+          <p>파일 이름·상대 경로와 읽을 수 있는 텍스트는 이 PC 안에서만 검색합니다.</p>
+        </div>
+      </>
+    )
+  if (tab === 'processing')
+    return (
+      <div className="settings-section">
+        <h3>처리 범위</h3>
+        <p>TXT, Markdown, CSV, JSON, HTML과 소스 코드는 텍스트로 읽고, PDF·Office 본문과 이미지 OCR은 Docker 로컬 처리기가 담당합니다.</p>
+        <div className="field-list">
+          <FieldRow label="연결된 파일" value={`${overview.item_count}개`} />
+          <FieldRow label="읽은 텍스트 파일" value={`${overview.readable_text_count}개`} />
+        </div>
+      </div>
+    )
+  if (tab === 'backup')
+    return (
+      <div className="settings-section">
+        <h3>백업·내보내기</h3>
+        <p>가상 백업 성공 메시지를 표시하지 않습니다. 실제 백업은 OneDrive 외부 로컬 경로 검증 후 실행합니다.</p>
+        <span className="state partial">준비 중</span>
+      </div>
+    )
+  if (tab === 'system')
+    return (
+      <div className="settings-section">
+        <h3>현재 실행 상태</h3>
+        <div className="field-list">
+          <div className="field-label">
+            <span>파일 시스템 접근 API</span>
+            <span className="state">{'showDirectoryPicker' in window ? '지원' : '제한됨'}</span>
+          </div>
+          <FieldRow label="연결 폴더" value={overview.source_folder_name || '없음'} />
+          <FieldRow label="실제 자료" value={`${overview.item_count}개`} />
+          <FieldRow label="가상 예시 데이터" value={`${overview.demo_data_count}개`} />
+        </div>
+      </div>
+    )
+  return (
+    <>
+      <div className="settings-section">
+        <h3>사용자 자료 폴더</h3>
+        <p>브라우저 보안 때문에 사용자가 직접 허용한 폴더만 읽을 수 있습니다. OneDrive와 바탕화면의 사용자 자료도 연결할 수 있습니다.</p>
+        <div className="field-list">
+          <FieldRow label="현재 연결" value={overview.source_folder_name || '없음'} />
+          <FieldRow label="연결 파일" value={`${overview.item_count}개`} />
+        </div>
+        <div className="toolbar" style={{ marginTop: 14 }}>
+          <button className="primary-btn" onClick={connectFolder}>
+            자료 폴더 연결
+          </button>
+          <button className="soft-btn" onClick={pickFiles}>
+            파일 추가
+          </button>
+        </div>
+      </div>
+      <div className="settings-section">
+        <h3>프로젝트 저장 경계</h3>
+        <p>
+          DropMyInfo의 소스코드, Docker 데이터, 데이터베이스, 검색 색인과 내부 백업만 OneDrive 밖의 로컬 저장소에 둡니다. 사용자가 검색·복사·정리하는 자료
+          위치에는 이 제한을 적용하지 않습니다.
+        </p>
+      </div>
+    </>
+  )
+}
