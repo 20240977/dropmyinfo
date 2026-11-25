@@ -33,6 +33,10 @@ class MemoryStore:
         if self.state != "queued":
             return None
         self.state = "running"
+        # 실제 저장소처럼 점유할 때 시도 횟수를 늘린다
+        from dataclasses import replace
+
+        self.job = replace(self.job, attempt_count=self.job.attempt_count + 1)
         return self.job
 
     def heartbeat(self, job_id: UUID, now: datetime) -> None: ...

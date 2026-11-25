@@ -6,10 +6,12 @@ from typing import Any
 from uuid import UUID
 
 from fastapi import APIRouter, Request
+from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import text
 
 from dropmyinfo.adapters.inbound.http.errors import ApiError
+from dropmyinfo.adapters.outbound.postgres.job_commands import JobCommandError
 
 router = APIRouter(prefix="/api/v1")
 
@@ -45,3 +47,86 @@ async def submit_password(request: Request, item_id: UUID, body: PasswordIn) -> 
     ctx.service("job_secrets").put(row.id, body.password)
     ctx.service("job_queue").enqueue(row.id, "extract")
     return {"job_id": str(row.id)}
+
+
+@router.get("/items")
+async def list_items(
+    request: Request, status: str = "all", sort: str = "saved", cursor: str | None = None, limit: int = 50
+) -> dict[str, Any]:
+    q = request.app.state.ctx.service("item_queries")
+    result: dict[str, Any] = await q.list_items(status, sort, cursor, max(1, min(limit, 200)))
+    return result
+
+
+@router.get("/items/{item_id}")
+async def get_item(request: Request, item_id: UUID) -> dict[str, Any]:
+    item = await request.app.state.ctx.service("item_queries").get_item(item_id)
+    if item is None:
+        raise ApiError(404, "NOT_FOUND", "자료를 찾을 수 없습니다.")
+    result: dict[str, Any] = item
+    return result
+
+
+@router.get("/items/{item_id}/thumbnail")
+async def thumbnail(request: Request, item_id: UUID) -> FileResponse:
+    ctx = request.app.state.ctx
+    item = await ctx.service("item_queries").get_item(item_id)
+    sha = None
+    if item:
+        async with ctx.service("engine").connect() as conn:
+            sha = (
+                await conn.execute(
+                    text(
+                        "SELECT v.blob_sha256 FROM items i JOIN item_versions v ON v.id = i.current_version_id "
+                        "WHERE i.id = :id"
+                    ),
+                    {"id": item_id},
+                )
+            ).scalar()
+    path = ctx.service("settings").data_dir / "previews" / str(sha) / "thumb.png" if sha else None
+    if path is None or not path.is_file():
+        raise ApiError(404, "NOT_FOUND", "미리보기가 없습니다.")
+    return FileResponse(path, media_type="image/png", headers={"Cache-Control": "private, max-age=3600"})
+
+
+@router.get("/jobs")
+async def list_jobs(request: Request) -> dict[str, Any]:
+    ctx = request.app.state.ctx
+    result: dict[str, Any] = await ctx.service("item_queries").list_jobs(ctx.clock())
+    return result
+
+
+class RetryIn(BaseModel):
+    method: str = "default"
+
+
+async def _cmd(coro: Any) -> dict[str, Any]:
+    try:
+        result: dict[str, Any] = await coro
+        return result
+    except JobCommandError as exc:
+        raise ApiError(exc.status, exc.code, exc.message) from exc
+
+
+@router.post("/jobs/{job_id}/retry")
+async def retry_job(request: Request, job_id: UUID, body: RetryIn | None = None) -> dict[str, Any]:
+    ctx = request.app.state.ctx
+    return await _cmd(ctx.service("job_commands").retry(job_id, (body or RetryIn()).method, ctx.clock()))
+
+
+@router.post("/jobs/{job_id}/cancel")
+async def cancel_job(request: Request, job_id: UUID) -> dict[str, Any]:
+    ctx = request.app.state.ctx
+    return await _cmd(ctx.service("job_commands").cancel(job_id, ctx.clock()))
+
+
+@router.post("/jobs/retry-failed")
+async def retry_failed(request: Request) -> dict[str, Any]:
+    ctx = request.app.state.ctx
+    return await _cmd(ctx.service("job_commands").retry_all_failed(ctx.clock()))
+
+
+@router.post("/items/{item_id}/reprocess")
+async def reprocess_item(request: Request, item_id: UUID) -> dict[str, Any]:
+    ctx = request.app.state.ctx
+    return await _cmd(ctx.service("job_commands").reprocess(item_id, ctx.clock()))

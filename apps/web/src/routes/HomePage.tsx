@@ -3,6 +3,9 @@ import { Link, useNavigate } from 'react-router-dom'
 import { useOverview } from '../api/queries'
 import { FieldRow } from '../components/common'
 import { Dropzone } from '../features/ingest/Dropzone'
+import { useItems, useJobs } from '../features/items/api'
+import { ItemListRow } from '../features/items/parts'
+import { useSearchStore } from '../features/search/store'
 import { useFileActions } from '../features/ingest/fileActions'
 import { Shell } from '../shell/Shell'
 import { useUi } from '../state/ui'
@@ -19,6 +22,11 @@ const PREVIEW: Array<[string, string, string, string, string]> = [
 
 export function HomePage() {
   const { overview } = useOverview()
+  const { data: jobs } = useJobs()
+  const { data: recent } = useItems('all', 'modified', 4)
+  const recentItems = recent?.pages[0]?.items ?? []
+  const activeJobs = (jobs?.jobs ?? []).filter((j) => j.status === 'processing' || j.status === 'failed').slice(0, 2)
+  const lastResultCount = useSearchStore((s) => s.lastResultCount)
   const navigate = useNavigate()
   const openModal = useUi((s) => s.openModal)
   const { connectFolder } = useFileActions()
@@ -84,7 +92,22 @@ export function HomePage() {
               전체 보기
             </Link>
           </div>
-          <p className="section-sub">진행 중인 실제 작업이 없습니다.</p>
+          {activeJobs.length ? (
+            activeJobs.map((j) => (
+              <div className="job-card" key={j.job_id}>
+                <div className="job-top">
+                  <strong>{j.title}</strong>
+                  <span className={`job-status ${j.status}`}>{j.status === 'failed' ? '확인 필요' : `${j.progress}%`}</span>
+                </div>
+                <div className="progress" aria-hidden="true">
+                  <span style={{ width: `${j.progress}%`, ...(j.status === 'failed' ? { background: 'var(--red)' } : {}) }} />
+                </div>
+                <div className="job-desc">{j.stage}</div>
+              </div>
+            ))
+          ) : (
+            <p className="section-sub">진행 중인 실제 작업이 없습니다.</p>
+          )}
         </div>
       </section>
       <section className="home-grid">
@@ -98,12 +121,20 @@ export function HomePage() {
               전체 보기
             </Link>
           </div>
-          <div style={{ textAlign: 'center', padding: '24px 10px' }}>
-            <p className="section-sub">아직 연결한 실제 PC 자료가 없습니다.</p>
-            <button className="primary-btn" style={{ marginTop: 12 }} onClick={connectFolder}>
-              실제 로컬 폴더 연결
-            </button>
-          </div>
+          {recentItems.length ? (
+            <div className="list">
+              {recentItems.map((item) => (
+                <ItemListRow key={item.id} item={item} />
+              ))}
+            </div>
+          ) : (
+            <div style={{ textAlign: 'center', padding: '24px 10px' }}>
+              <p className="section-sub">아직 연결한 실제 PC 자료가 없습니다.</p>
+              <button className="primary-btn" style={{ marginTop: 12 }} onClick={connectFolder}>
+                실제 로컬 폴더 연결
+              </button>
+            </div>
+          )}
         </div>
         <div className="card panel">
           <div className="panel-head">
@@ -120,7 +151,7 @@ export function HomePage() {
               <FieldRow label="진행 중" value={`${overview.processing_count}개`} />
             </div>
             <div>
-              <FieldRow label="검색 결과" value="0개" />
+              <FieldRow label="검색 결과" value={`${lastResultCount}개`} />
             </div>
             <div>
               <FieldRow label="연결 폴더" value={overview.source_folder_name || '없음'} />

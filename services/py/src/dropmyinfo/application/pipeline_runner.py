@@ -149,7 +149,7 @@ class PipelineRunner:
         self, job: JobInfo, step: str, processing: str, code: str, message: str, retryable: bool
     ) -> None:
         try:
-            auto = retryable and auto_retry_allowed(ErrorCode(code), job.attempt_count)
+            auto = retryable and auto_retry_allowed(ErrorCode(code), max(0, job.attempt_count - 1))
         except ValueError:
             auto = False
         state = ProcessingState.RETRYABLE_FAILED if retryable else ProcessingState.PERMANENT_FAILED
@@ -164,7 +164,7 @@ class PipelineRunner:
         )
         if auto:
             self._store.requeue(job.id)
-            self._queue.enqueue(job.id, step, delay_ms=backoff_seconds(job.attempt_count) * 1000)
+            self._queue.enqueue(job.id, step, delay_ms=backoff_seconds(max(0, job.attempt_count - 1)) * 1000)
 
 
 class Reconciler:
