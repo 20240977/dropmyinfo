@@ -35,7 +35,7 @@ MODEL = "perf@1"
 INDEXES = {
     "chunks_tsv_gin": "CREATE INDEX chunks_tsv_gin ON chunks USING GIN (tsv) WHERE is_current",
     "chunks_trgm_gin": "CREATE INDEX chunks_trgm_gin ON chunks USING GIN (text_norm gin_trgm_ops) WHERE is_current",
-    "chunk_emb_hnsw": "CREATE INDEX chunk_emb_hnsw ON chunk_embeddings USING hnsw (embedding vector_cosine_ops)",
+    "chunk_emb_hnsw": "CREATE INDEX chunk_emb_hnsw ON chunk_embeddings USING hnsw (embedding vector_cosine_ops) WITH (m = 32, ef_construction = 200)",
 }
 LOC = '{"type": "text_lines", "start": 1, "end": 1}'
 NOW = datetime(2026, 11, 26, tzinfo=UTC)
@@ -170,7 +170,7 @@ async def build_indexes() -> None:
     async with engine.connect() as conn:
         await conn.execution_options(isolation_level="AUTOCOMMIT")
         # HNSW(10만×768차원)는 약 400MB가 메모리에 들어가야 빠르다. 컨테이너 상한 1GB 안에서 640MB, 공유 메모리가 작아 병렬 생성은 끈다
-        await conn.execute(text("SET maintenance_work_mem = '640MB'"))
+        await conn.execute(text("SET maintenance_work_mem = '1GB'"))
         await conn.execute(text("SET max_parallel_maintenance_workers = 0"))
         for name, ddl in INDEXES.items():
             exists = (await conn.execute(text("SELECT 1 FROM pg_indexes WHERE indexname = :n"), {"n": name})).first()

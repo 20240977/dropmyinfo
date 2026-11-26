@@ -11,6 +11,7 @@
 from __future__ import annotations
 
 import asyncio
+import os
 import re
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -29,7 +30,9 @@ from dropmyinfo.domain.search_text import compact, content_words, index_tokens, 
 
 CANDIDATES = 100
 META_CANDIDATES = 50
-EF_SEARCH = 200  # e5 벡터는 유사도 폭이 좁아 80이면 HNSW 재현율이 떨어진다(설계서 11.8)
+EF_SEARCH = int(
+    os.environ.get("DMI_HNSW_EF_SEARCH", "100")
+)  # e5 벡터는 유사도 폭이 좁아 후보를 넉넉히 본다(설계서 11.8)
 # 키워드: 구 일치만으로 이만큼 모이면 AND·OR 단계는 건너뛴다. 순위 계산은 일치 후보 SCAN_CAP개 안에서만
 KEYWORD_ENOUGH = 20
 KEYWORD_SCAN_CAP = 2000
