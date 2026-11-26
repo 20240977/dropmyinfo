@@ -67,10 +67,12 @@ export function ExploreCanvas3D({
   onSelectCluster,
   onSelectNode,
   onFallback,
+  highlight = [],
 }: {
   graph: Graph
   cluster: string | null
   nodeId: string | null
+  highlight?: string[]
   onSelectCluster: (key: string) => void
   onSelectNode: (id: string, cluster: string) => void
   onFallback: (reason: string) => void
@@ -78,6 +80,8 @@ export function ExploreCanvas3D({
   const stageRef = useRef<HTMLDivElement>(null)
   const labelRefs = useRef<Record<string, HTMLButtonElement | null>>({})
   const selRef = useRef<{ cluster: string | null; nodeId: string | null }>({ cluster, nodeId })
+  const hlRef = useRef<string[]>(highlight)
+  hlRef.current = highlight
   const cb = useRef({ onSelectCluster, onSelectNode, onFallback })
   selRef.current = { cluster, nodeId }
   cb.current = { onSelectCluster, onSelectNode, onFallback }
@@ -158,6 +162,30 @@ export function ExploreCanvas3D({
     const ring = new THREE.Mesh(ringGeo, ringMat)
     ring.visible = false
     group.add(ring)
+
+    // 비슷한 자료 연결선 (SIMILAR_TO, 화면에 있는 자료끼리만)
+    const linkPts: number[] = []
+    for (const l of graph.links ?? []) {
+      const a = positions.get(l.source)
+      const b = positions.get(l.target)
+      if (a && b) linkPts.push(a.x, a.y, a.z, b.x, b.y, b.z)
+    }
+    if (linkPts.length) {
+      const lg = new THREE.BufferGeometry()
+      lg.setAttribute('position', new THREE.Float32BufferAttribute(linkPts, 3))
+      const lm = new THREE.LineBasicMaterial({ color: 0x9fb0ff, transparent: true, opacity: 0.35 })
+      disposables.push(lg, lm)
+      group.add(new THREE.LineSegments(lg, lm))
+    }
+
+    // 검색 결과 강조: 결과 노드마다 노란 표시, 카메라를 결과 중심으로 옮긴다(모션 감소면 즉시)
+    const hlGeo = new THREE.SphereGeometry(0.9, 10, 8)
+    const hlMat = new THREE.MeshBasicMaterial({ color: 0xffd666, wireframe: true })
+    disposables.push(hlGeo, hlMat)
+    let hlMesh: THREE.InstancedMesh | null = null
+    let hlKey = ''
+    const camTarget = new THREE.Vector3(0, 2, 58)
+    let camMoving = false
 
     const size = () => {
       const r = stage.getBoundingClientRect()
@@ -240,9 +268,40 @@ export function ExploreCanvas3D({
       })
     }
     let raf = 0
+    const applyHighlight = () => {
+      const ids = hlRef.current.filter((id) => positions.has(id))
+      const key = ids.join(',')
+      if (key === hlKey) return
+      hlKey = key
+      if (hlMesh) {
+        group.remove(hlMesh)
+        hlMesh.dispose()
+        hlMesh = null
+      }
+      if (!ids.length) return
+      hlMesh = new THREE.InstancedMesh(hlGeo, hlMat, ids.length)
+      const c = new THREE.Vector3()
+      ids.forEach((id, k) => {
+        const p = positions.get(id)!
+        c.add(p)
+        m4.makeTranslation(p.x, p.y, p.z)
+        hlMesh!.setMatrixAt(k, m4)
+      })
+      group.add(hlMesh)
+      c.divideScalar(ids.length)
+      group.rotation.set(0, 0, 0)
+      camTarget.set(c.x, c.y, c.z + 40)
+      if (reduce) camera.position.copy(camTarget)
+      else camMoving = true
+    }
     const loop = () => {
       raf = requestAnimationFrame(loop)
-      if (!dragging && !reduce) group.rotation.y += 0.0005
+      applyHighlight()
+      if (camMoving) {
+        camera.position.lerp(camTarget, 0.08)
+        if (camera.position.distanceTo(camTarget) < 0.05) camMoving = false
+      }
+      if (!dragging && !reduce && !hlKey) group.rotation.y += 0.0005
       const sel = selRef.current.nodeId ? positions.get(selRef.current.nodeId) : undefined
       ring.visible = !!sel
       if (sel) {

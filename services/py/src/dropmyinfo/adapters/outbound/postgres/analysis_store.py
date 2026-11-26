@@ -3,17 +3,21 @@
 from __future__ import annotations
 
 import json
+import logging
 from datetime import datetime, timedelta
 from uuid import UUID, uuid4
 
 from sqlalchemy import Connection, Engine, text
 
 from dropmyinfo.adapters.outbound.postgres.job_store import _event
+from dropmyinfo.adapters.outbound.postgres.relations_store import rebuild_item_relations
 from dropmyinfo.adapters.outbound.postgres.search_index import refresh_search_fields_sync
 from dropmyinfo.application.analysis_runner import AnalysisJob
 from dropmyinfo.domain.analysis import PROMPT_VERSION, Analysis
 
 MAX_AI_TAGS = 5
+
+_rel_log = logging.getLogger("dropmyinfo.relations")
 
 
 def create_analysis_job_sync(
@@ -241,6 +245,11 @@ class PgAnalysisStore:
                     {"i": job.item_id, "n": tag},
                 )
             refresh_search_fields_sync(conn, job.item_id)
+            try:
+                with conn.begin_nested():  # 관계 생성 실패가 분석 저장을 막지 않게
+                    rebuild_item_relations(conn, job.item_id, now)
+            except Exception:
+                _rel_log.warning("관계 재생성 실패", exc_info=True)
             conn.execute(
                 text("UPDATE jobs SET state = 'succeeded', finished_at = :now WHERE id = :j"),
                 {"now": now, "j": job.job_id},

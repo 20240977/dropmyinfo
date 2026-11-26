@@ -32,10 +32,12 @@ export function ExploreMap2D({
   nodeId,
   onSelectCluster,
   onSelectNode,
+  highlight = [],
 }: {
   graph: Graph
   cluster: string | null
   nodeId: string | null
+  highlight?: string[]
   onSelectCluster: (key: string) => void
   onSelectNode: (id: string, cluster: string) => void
 }) {
@@ -70,6 +72,7 @@ export function ExploreMap2D({
                 const nx = x + Math.cos(a) * d
                 const ny = y + Math.sin(a) * d
                 const sel = n.id === nodeId
+                const hl = highlight.includes(n.id)
                 return (
                   <g
                     key={n.id}
@@ -83,7 +86,7 @@ export function ExploreMap2D({
                     onKeyDown={onActivate(() => onSelectNode(n.id, c.key))}
                   >
                     <line x1={x} y1={y} x2={nx} y2={ny} stroke={c.color} strokeOpacity=".35" />
-                    <circle cx={nx} cy={ny} r={sel ? 9 : 6} fill={c.color} stroke={sel ? 'white' : 'none'} strokeWidth="2" />
+                    <circle cx={nx} cy={ny} r={sel ? 9 : 6} fill={c.color} stroke={sel ? 'white' : hl ? '#ffd666' : 'none'} strokeWidth={hl && !sel ? 3 : 2} />
                   </g>
                 )
               })}

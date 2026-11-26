@@ -353,8 +353,14 @@ class GraphQueries:
     def __init__(self, engine: AsyncEngine) -> None:
         self._engine = engine
 
-    async def graph(self, cluster: str, per_cluster: int) -> dict[str, Any]:
-        from dropmyinfo.domain.graph import GraphNode, build_graph
+    async def graph(
+        self, cluster: str, per_cluster: int, view: str = "format", focus: list[str] | None = None
+    ) -> dict[str, Any]:
+        """view='topic'이면 형식 군집에 주제 군집(topics)을 더한다. focus 자료는 상한과 관계없이 노드에 넣는다."""
+        from dropmyinfo.domain.graph import GraphNode, build_graph, topic_color
+        from dropmyinfo.domain.relations import SIMILAR_SHOW_MIN
+
+        focus_ids = focus or []
 
         async with self._engine.connect() as conn:
             counts = {
@@ -377,9 +383,9 @@ class GraphQueries:
                     "  FROM items i JOIN item_versions v ON v.id = i.current_version_id "
                     "  LEFT JOIN blobs b ON b.sha256 = v.blob_sha256 "
                     "  WHERE i.deleted_at IS NULL AND (:c = 'all' OR i.format_cluster = :c)"
-                    ") t WHERE rn <= :n ORDER BY format_cluster, rn"
+                    ") t WHERE rn <= :n OR id = ANY(CAST(:focus AS uuid[])) ORDER BY format_cluster, rn"
                 ),
-                {"c": cluster, "n": per_cluster},
+                {"c": cluster, "n": per_cluster, "focus": focus_ids},
             )
             nodes = [
                 GraphNode(
@@ -394,4 +400,77 @@ class GraphQueries:
                 )
                 for r in rows
             ]
-        return build_graph(counts, nodes, cluster)
+            topics: list[dict[str, Any]] = []
+            if view == "topic":
+                trows = await conn.execute(
+                    text(
+                        "SELECT g.id, g.name, count(DISTINCT r.source_id) AS n, bool_or(r.provenance = 'user') AS confirmed, "
+                        "  bool_or(r.provenance = 'ai') AS inferred "
+                        "FROM relations r JOIN graph_entities g ON g.id = r.target_id "
+                        "JOIN items i ON i.id = r.source_id AND i.deleted_at IS NULL "
+                        "WHERE r.type = 'HAS_TOPIC' GROUP BY g.id, g.name ORDER BY n DESC, max(r.created_at) DESC, g.name LIMIT 12"
+                    )
+                )
+                for k, t in enumerate(trows):
+                    members = await conn.execute(
+                        text(
+                            "SELECT i.id, i.display_title, i.ext, i.item_kind, v.original_name, v.relative_path, "
+                            "  b.size_bytes, COALESCE(v.source_modified_at, i.updated_at) AS modified_at, r.provenance "
+                            "FROM relations r JOIN items i ON i.id = r.source_id AND i.deleted_at IS NULL "
+                            "JOIN item_versions v ON v.id = i.current_version_id "
+                            "LEFT JOIN blobs b ON b.sha256 = v.blob_sha256 "
+                            "WHERE r.type = 'HAS_TOPIC' AND r.target_id = :t "
+                            "ORDER BY modified_at DESC, i.id DESC LIMIT :n"
+                        ),
+                        {"t": t.id, "n": per_cluster},
+                    )
+                    tnodes = [
+                        {
+                            "id": str(m.id),
+                            "title": m.display_title,
+                            "ext": m.ext,
+                            "relative_path": m.relative_path or m.original_name,
+                            "kind_label": KIND_LABEL.get(m.item_kind, "실제 로컬 파일"),
+                            "size_bytes": m.size_bytes or 0,
+                            "modified_at": m.modified_at.isoformat() if m.modified_at else None,
+                            "provenance": m.provenance,
+                        }
+                        for m in members
+                    ]
+                    topics.append(
+                        {
+                            "key": f"topic:{t.id}",
+                            "title": t.name,
+                            "color": topic_color(k),
+                            "count": int(t.n),
+                            "hidden_node_count": int(t.n) - len(tnodes),
+                            "confirmed": bool(t.confirmed),
+                            "inferred": bool(t.inferred),
+                            "nodes": tnodes,
+                        }
+                    )
+            shown = {n.id for n in nodes} | {n["id"] for t in topics for n in t["nodes"]}
+            links = []
+            if shown:
+                lrows = await conn.execute(
+                    text(
+                        "SELECT source_id, target_id, weight, reason FROM relations WHERE type = 'SIMILAR_TO' "
+                        "AND weight >= :min AND source_id = ANY(CAST(:ids AS uuid[])) "
+                        "AND target_id = ANY(CAST(:ids AS uuid[]))"
+                    ),
+                    {"min": SIMILAR_SHOW_MIN, "ids": list(shown)},
+                )
+                links = [
+                    {"source": str(r.source_id), "target": str(r.target_id), "type": "SIMILAR_TO",
+                     "weight": float(r.weight), "reason": r.reason}
+                    for r in lrows
+                ]  # fmt: skip
+        g = build_graph(counts, nodes, cluster)
+        return {**g, "view": view, "topics": topics, "links": links}
+
+    async def item_relations(self, item_id: UUID) -> list[dict[str, Any]]:
+        from dropmyinfo.adapters.outbound.postgres.relations_store import item_relations
+
+        async with self._engine.connect() as conn:
+            result: list[dict[str, Any]] = await conn.run_sync(lambda c: item_relations(c, item_id))
+            return result

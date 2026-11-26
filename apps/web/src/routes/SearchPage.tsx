@@ -216,6 +216,11 @@ export function SearchPage() {
               자료 비교 {picked.length}
             </button>
           )}
+          {q && !!data?.total && (
+            <Link className="filter-tab" to={`/explore?q=${encodeURIComponent(q)}`}>
+              관계도로 보기
+            </Link>
+          )}
         </div>
       }
     />

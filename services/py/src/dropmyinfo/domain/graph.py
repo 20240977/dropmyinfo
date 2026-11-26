@@ -78,3 +78,11 @@ def build_graph(counts: dict[str, int], nodes: list[GraphNode], cluster: str = "
         "hidden_node_count": hidden,
         "total": total,
     }
+
+
+# 주제 군집 색: 형식 군집 5색과 겹치지 않는 팔레트를 차례로 쓴다
+TOPIC_COLORS = ("#e5484d", "#0ea5e9", "#d9a400", "#14b8a6", "#ec4899", "#7cb518", "#f97316", "#8b5cf6")
+
+
+def topic_color(index: int) -> str:
+    return TOPIC_COLORS[index % len(TOPIC_COLORS)]

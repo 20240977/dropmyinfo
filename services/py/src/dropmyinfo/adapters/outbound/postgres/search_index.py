@@ -6,7 +6,7 @@ worker(동기)와 API(비동기) 양쪽에서 같은 SQL을 쓴다.
 from __future__ import annotations
 
 import json
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import Any
 from uuid import UUID, uuid4
 
@@ -139,6 +139,12 @@ class PgEmbeddingStore:
             return [
                 (r.id, Chunk([], {}, r.heading_path, r.text).embedding_input(r.display_title)) for r in rows
             ]
+
+    def rebuild_relations(self, item_id: UUID) -> None:
+        from dropmyinfo.adapters.outbound.postgres.relations_store import rebuild_item_relations
+
+        with self._engine.begin() as conn:
+            rebuild_item_relations(conn, item_id, datetime.now(UTC))
 
     def save(self, model_version: str, pairs: list[tuple[UUID, list[float]]]) -> None:
         if not pairs:

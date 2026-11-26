@@ -369,3 +369,12 @@
 .three-stage .three-canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; cursor: grab; }
 .three-stage .three-canvas:active { cursor: grabbing; }
 .explore-fallback { position: absolute; z-index: 3; left: 50%; top: 60px; transform: translateX(-50%); max-width: 80%; padding: 8px 12px; border-radius: 9px; background: rgba(60, 40, 16, .9); border: 1px solid #8a6a2a; color: #ffe2a8; font-size: .78rem; }
+
+/* Phase 33: 주제 보기·연결 이유·검색 결과 강조 */
+.view-switch { margin: 0 0 12px; width: max-content; }
+.rel-badge { margin-left: 6px; padding: 1px 6px; border-radius: 6px; font-style: normal; font-size: .68rem; }
+.rel-badge.ai { background: #2c3550; color: #b9c3ff; }
+.rel-badge.user { background: #1f3b31; color: #8be0b8; }
+.explore-query span { color: #dfe6f5; font-size: .8rem; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.explore-query .text-link { color: #a9b6ff; font-size: .78rem; white-space: nowrap; }
+.connection .text-link { color: #c9d2ff; padding: 0; text-align: left; }

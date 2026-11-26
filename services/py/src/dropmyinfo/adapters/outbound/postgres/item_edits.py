@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import logging
 from datetime import datetime
 from typing import Any
 from uuid import UUID, uuid4
@@ -11,6 +12,7 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from dropmyinfo.adapters.outbound.postgres.ingest_repo import add_event
+from dropmyinfo.adapters.outbound.postgres.relations_store import rebuild_item_relations
 from dropmyinfo.adapters.outbound.postgres.search_index import refresh_search_fields
 from dropmyinfo.application.ports.edit import EditTarget, NewVersion, VersionConflict
 
@@ -39,6 +41,9 @@ async def add_revision(
             "now": now,
         },
     )
+
+
+_rel_log = logging.getLogger("dropmyinfo.relations")
 
 
 class PgItemEditRepository:
@@ -245,6 +250,12 @@ class PgItemEditRepository:
                     changed = True
             if changed:
                 await refresh_search_fields(conn, item_id)
+                if tags is not None:
+                    try:
+                        async with conn.begin_nested():
+                            await conn.run_sync(lambda c: rebuild_item_relations(c, item_id, now))
+                    except Exception:
+                        _rel_log.warning("관계 재생성 실패", exc_info=True)
                 await add_event(conn, "item.updated", {"item_id": item_id})
         return changed
 

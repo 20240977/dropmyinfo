@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import contextlib
+import logging
 import tempfile
 import time
 from collections.abc import Callable
@@ -36,6 +37,8 @@ from dropmyinfo.domain.chunking import Chunk, chunk_blocks
 from dropmyinfo.domain.document import Block, NormalizedDocument
 from dropmyinfo.domain.sensitivity import is_sensitive
 from dropmyinfo.domain.summary import EMPTY_SUMMARY, local_summary
+
+_rel_log = logging.getLogger("dropmyinfo.relations")
 
 
 def extract_path(normalized_dir: Path, version_id: object) -> Path:
@@ -388,6 +391,12 @@ class EmbedStep:
             ) from exc
         if not pending:
             return StepResult(Outcome.SKIP)
+        rebuild = getattr(self._store, "rebuild_relations", None)
+        if rebuild is not None:
+            try:  # 비슷한 자료 관계(Phase 33). 실패해도 임베딩 결과는 유지한다
+                rebuild(ctx.job.item_id)
+            except Exception:
+                _rel_log.warning("관계 재생성 실패", exc_info=True)
         return StepResult(Outcome.OK, {"embedded": done, "model_version": model})
 
 
