@@ -7,6 +7,7 @@ import { useFileActions } from '../features/ingest/fileActions'
 import { AiSettingsTab } from '../features/ai/AiSettingsTab'
 import { Shell } from '../shell/Shell'
 import { BackupPanel } from '../features/export/BackupPanel'
+import { IntegrityPanel, ProcessingPanel } from '../features/settings/maintenance'
 import { ExportPanel } from '../features/export/ExportPanel'
 
 // SCR-SET-001~006: 탭 순서 고정 (저장소, AI, 처리, 백업·내보내기, 시스템 상태)
@@ -93,10 +94,7 @@ function SettingsPanel({ tab }: { tab: string }) {
       <div className="settings-section">
         <h3>처리 범위</h3>
         <p>TXT, Markdown, CSV, JSON, HTML과 소스 코드는 텍스트로 읽고, PDF·Office 본문과 이미지 OCR은 Docker 로컬 처리기가 담당합니다.</p>
-        <div className="field-list">
-          <FieldRow label="연결된 파일" value={`${overview.item_count}개`} />
-          <FieldRow label="읽은 텍스트 파일" value={`${overview.readable_text_count}개`} />
-        </div>
+        <ProcessingPanel />
       </div>
     )
   if (tab === 'backup')
@@ -149,6 +147,14 @@ function SettingsPanel({ tab }: { tab: string }) {
           위치에는 이 제한을 적용하지 않습니다.
         </p>
         <StorageInfo />
+        <p className="section-sub" style={{ marginTop: 10 }}>
+          저장 위치를 옮기려면 DropMyInfo를 닫고 PowerShell에서 <code>scripts\start.ps1 -ChangeDataRoot &lt;새 경로&gt;</code>를 실행하세요. 복사하고 해시를 확인한 뒤
+          전환하며, 지금 위치는 지우지 않습니다.
+        </p>
+      </div>
+      <div className="settings-section">
+        <h3>무결성 검사</h3>
+        <IntegrityPanel />
       </div>
     </>
   )

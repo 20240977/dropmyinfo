@@ -3,6 +3,9 @@
   DropMyInfo를 시작한다: 사전 검사 → 데이터 루트 준비 → docker compose up → 브라우저 열기 (구현설계서 6.1).
 .PARAMETER DataRoot
   내부 데이터 루트. 생략하면 deploy\.env 값을 쓰고, 그것도 없으면 폴더 선택 창을 띄운다.
+.PARAMETER ChangeDataRoot
+  내부 데이터를 새 로컬 폴더로 옮긴다(LOC-007). 새 경로 사전 검사 → 서비스 정지 → 복사 → 원본 해시·파일 수 확인 →
+  .env 전환 → 시작. 지금 위치는 지우지 않고 그대로 남긴다. 새 폴더는 비어 있어야 한다.
 .PARAMETER Restore
   데이터 루트의 backups 안 백업 이름(예: 20261126-174810). 서비스를 멈추고 지금 DB 폴더를 postgres.bak-<시각>으로
   옮겨 보존한 뒤, 빈 DB에 백업을 복원하고 빠진 원본을 채운다(구현설계서 18.2). 지금 데이터는 지우지 않는다.
@@ -13,6 +16,7 @@ param(
     [switch]$NoBrowser,
     [switch]$NoBuild,
     [string]$Restore,
+    [string]$ChangeDataRoot,
     [int]$HealthTimeoutSec = 300
 )
 $ErrorActionPreference = 'Stop'
@@ -42,6 +46,23 @@ if (-not $DataRoot) {
     $DataRoot = Join-Path $dlg.SelectedPath 'DropMyInfoData'
 }
 
+# 2-1. 데이터 루트 이전: 지금 위치를 기억하고 새 위치를 검사 대상으로 한다
+$moveFrom = $null
+if ($ChangeDataRoot) {
+    if (-not $DataRoot -or -not (Test-Path -LiteralPath (Join-Path $DataRoot 'config\install.json'))) {
+        Write-Host '옮길 지금 데이터 루트를 찾지 못했습니다. -DataRoot로 지금 위치를 알려 주세요.' -ForegroundColor Red; exit 1
+    }
+    $moveFrom = (Resolve-Path -LiteralPath $DataRoot).Path.TrimEnd('\')
+    $target = [IO.Path]::GetFullPath($ChangeDataRoot).TrimEnd('\')
+    if ($target -ieq $moveFrom -or $target.StartsWith($moveFrom + '\', [StringComparison]::OrdinalIgnoreCase)) {
+        Write-Host '새 위치는 지금 위치와 같거나 그 안에 있을 수 없습니다.' -ForegroundColor Red; exit 1
+    }
+    if ((Test-Path -LiteralPath $target) -and (Get-ChildItem -LiteralPath $target -Force | Select-Object -First 1)) {
+        Write-Host "새 위치가 비어 있지 않습니다: $target" -ForegroundColor Red; exit 1
+    }
+    $DataRoot = $target
+}
+
 # 3. 사전 검사
 $pre = Invoke-DmiPreflight -Path $DataRoot
 foreach ($c in $pre.checks) {
@@ -53,6 +74,30 @@ if (-not $pre.ok) {
     exit 1
 }
 $root = $pre.real_path
+
+# 3-1. 이전: 서비스 정지 → 복사 → 확인 (사전 검사를 통과한 새 위치에만)
+if ($moveFrom) {
+    $ErrorActionPreference = 'Continue'  # PowerShell 5.1: docker·robocopy의 stderr를 오류로 바꾸지 않게
+    Write-Host "데이터를 옮깁니다: $moveFrom → $root" -ForegroundColor Cyan
+    & docker compose -f $compose --env-file $envFile stop
+    New-Item -ItemType Directory -Force $root | Out-Null
+    # postgres.bak-* (복원 때 보존한 옛 DB)는 옛 위치에만 남긴다
+    & robocopy $moveFrom $root /E /COPY:DAT /DCOPY:DAT /R:1 /W:1 /NFL /NDL /NJH /NP /XD 'postgres.bak-*' | Out-Null
+    if ($LASTEXITCODE -ge 8) { Write-Host "복사에 실패했습니다(robocopy $LASTEXITCODE). 지금 위치는 그대로입니다." -ForegroundColor Red; exit 1 }
+    $count = { param($r) Get-ChildItem -LiteralPath $r -Recurse -File -Force -ErrorAction SilentlyContinue | Where-Object { $_.FullName -notmatch '\\postgres\.bak-' } }
+    $a = & $count $moveFrom | Measure-Object -Property Length -Sum
+    $b = & $count $root | Measure-Object -Property Length -Sum
+    if ($a.Count -ne $b.Count -or $a.Sum -ne $b.Sum) {
+        Write-Host "복사한 파일 수·크기가 다릅니다($($a.Count)/$($b.Count)개). 지금 위치는 그대로입니다." -ForegroundColor Red; exit 1
+    }
+    $bad = 0
+    Get-ChildItem -LiteralPath (Join-Path $root 'originals') -Recurse -File -ErrorAction SilentlyContinue | Where-Object { $_.Name -match '^[0-9a-f]{64}$' } | ForEach-Object {
+        if ((Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash.ToLower() -ne $_.Name) { $bad++ }
+    }
+    if ($bad -gt 0) { Write-Host "해시가 맞지 않는 원본이 $bad 개 있습니다. 지금 위치는 그대로입니다." -ForegroundColor Red; exit 1 }
+    Write-Host "복사·확인 완료: 파일 $($b.Count)개, 원본 해시 모두 일치. 옛 위치는 지우지 않았습니다: $moveFrom" -ForegroundColor Green
+    $ErrorActionPreference = 'Stop'
+}
 
 # 4. 데이터 루트 준비
 $install = Initialize-DmiDataRoot -Root $root

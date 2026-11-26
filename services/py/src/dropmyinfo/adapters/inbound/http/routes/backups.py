@@ -29,15 +29,16 @@ async def _enqueue(request: Request, kind: str, step: str, options: dict[str, An
     ctx = request.app.state.ctx
     job_id = uuid4()
     async with ctx.service("engine").begin() as conn:
+        # 백업과 복원 검증은 서로 겹치지 않게, 다른 작업은 같은 종류끼리만 막는다
+        kinds = ["backup", "restore_validate"] if kind in ("backup", "restore_validate") else [kind]
         busy = (
             await conn.execute(
-                text(
-                    "SELECT count(*) FROM jobs WHERE kind IN ('backup','restore_validate') AND state IN ('queued','running')"
-                )
+                text("SELECT count(*) FROM jobs WHERE kind = ANY(:k) AND state IN ('queued','running')"),
+                {"k": kinds},
             )
         ).scalar()
         if busy:
-            raise ApiError(409, "BACKUP_BUSY", "백업 또는 복원 검증이 이미 진행 중입니다.", True)
+            raise ApiError(409, "JOB_BUSY", "같은 작업이 이미 진행 중입니다.", True)
         await conn.execute(
             text(
                 "INSERT INTO jobs (id, kind, state, current_step, options, created_at) "
@@ -76,7 +77,7 @@ async def job(request: Request, job_id: UUID) -> dict[str, Any]:
             await conn.execute(
                 text(
                     "SELECT id, kind, state, result, user_error_message, progress_current, progress_total FROM jobs "
-                    "WHERE id = :id AND kind IN ('backup','restore_validate')"
+                    "WHERE id = :id AND kind IN ('backup','restore_validate','integrity_check','reindex_all')"
                 ),
                 {"id": job_id},
             )
@@ -90,4 +91,34 @@ async def job(request: Request, job_id: UUID) -> dict[str, Any]:
         "result": r.result,
         "error": r.user_error_message,
         "progress": {"current": r.progress_current, "total": r.progress_total},
+    }
+
+
+# --- 무결성 검사 (Phase 39, FR-STO-008) ---
+
+
+@router.post("/storage/integrity-checks", status_code=202)
+async def start_integrity(request: Request) -> dict[str, Any]:
+    """원본 누락·변조·DB–파일 불일치를 검사한다(읽기만 함). 주간 자동 실행과 같은 작업이다."""
+    return await _enqueue(request, "integrity_check", "integrity_check", {"trigger": "user"})
+
+
+@router.get("/storage/integrity-checks/latest")
+async def latest_integrity(request: Request) -> dict[str, Any]:
+    async with request.app.state.ctx.service("engine").connect() as conn:
+        r = (
+            await conn.execute(
+                text(
+                    "SELECT id, state, result, created_at, finished_at FROM jobs WHERE kind = 'integrity_check' "
+                    "ORDER BY created_at DESC LIMIT 1"
+                )
+            )
+        ).first()
+    if r is None:
+        return {"job_id": None, "state": None, "result": None}
+    return {
+        "job_id": str(r.id),
+        "state": r.state,
+        "result": r.result,
+        "finished_at": r.finished_at.isoformat() if r.finished_at else None,
     }

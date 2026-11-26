@@ -67,7 +67,7 @@ def process_item(job_id: str, step: str) -> None:
     if step == "export":
         run_export(UUID(job_id))
         return
-    if step in ("backup", "restore_validate"):
+    if step in ("backup", "restore_validate", "integrity_check"):
         run_maintenance(UUID(job_id), step)
         return
     if maintenance_active():
@@ -206,7 +206,12 @@ def run_maintenance(job_id: UUID, step: str) -> None:
                 )
 
     try:
-        if step == "backup":
+        if step == "integrity_check":
+            from dropmyinfo.adapters.outbound.integrity import check_integrity
+
+            with engine.connect() as c:
+                result = check_integrity(c, settings.data_dir, utc_now(), progress)
+        elif step == "backup":
             with writes_paused(settings.redis_url, "backup"):
                 result = create_backup(
                     settings.sqlalchemy_url(), settings.data_dir, utc_now(), options.get("tag", ""), progress
@@ -225,11 +230,10 @@ def run_maintenance(job_id: UUID, step: str) -> None:
             _event(conn, f"{step}.done", {"job_id": str(job_id)})
         log.info("maintenance_done", job_id=str(job_id), step=step)
     except Exception as exc:
-        msg = (
-            "백업을 만들지 못했습니다. 저장 공간을 확인한 뒤 다시 시도하세요."
-            if step == "backup"
-            else "복원 검증을 하지 못했습니다."
-        )
+        msg = {
+            "backup": "백업을 만들지 못했습니다. 저장 공간을 확인한 뒤 다시 시도하세요.",
+            "restore_validate": "복원 검증을 하지 못했습니다.",
+        }.get(step, "무결성 검사를 하지 못했습니다.")
         with engine.begin() as conn:
             conn.execute(
                 text(
@@ -247,6 +251,53 @@ def run_maintenance(job_id: UUID, step: str) -> None:
             error=str(exc)[:300],
         )
     events.notify()
+
+
+def fail_stale_maintenance(stale_min: int = 30) -> int:
+    """worker가 중간에 끊겨 '진행 중'으로 남은 관리 작업(내보내기·백업·검증·무결성)을 중단됨으로 정리한다."""
+    from sqlalchemy import text
+
+    engine = sync_engine(get_settings().sqlalchemy_url())
+    with engine.begin() as conn:
+        n = conn.execute(
+            text(
+                "UPDATE jobs SET state = 'failed', finished_at = now(), error_code = 'INTERRUPTED', "
+                "user_error_message = '작업이 중간에 끊겼습니다. 다시 실행하세요.' "
+                "WHERE kind IN ('export','backup','restore_validate','integrity_check') AND state = 'running' "
+                "AND COALESCE(heartbeat_at, started_at) < now() - make_interval(mins => :m)"
+            ),
+            {"m": stale_min},
+        ).rowcount
+    return int(n or 0)
+
+
+def schedule_weekly_integrity() -> UUID | None:
+    """마지막 무결성 검사가 7일보다 오래됐으면 검사를 예약한다 (FR-STO-008 주간 자동 실행)."""
+    import json
+    import uuid
+
+    from sqlalchemy import text
+
+    engine = sync_engine(get_settings().sqlalchemy_url())
+    with engine.begin() as conn:
+        recent = conn.execute(
+            text(
+                "SELECT count(*) FROM jobs WHERE kind = 'integrity_check' "
+                "AND (state IN ('queued','running') OR created_at > now() - interval '7 days')"
+            )
+        ).scalar()
+        if recent:
+            return None
+        job_id = uuid.uuid4()
+        conn.execute(
+            text(
+                "INSERT INTO jobs (id, kind, state, current_step, options, created_at) "
+                "VALUES (:id, 'integrity_check', 'queued', 'integrity_check', CAST(:o AS jsonb), now())"
+            ),
+            {"id": job_id, "o": json.dumps({"trigger": "weekly"})},
+        )
+    DramatiqJobQueue(broker).enqueue(job_id, "integrity_check")
+    return job_id
 
 
 def purge_export_tmp(max_age_s: int = 24 * 3600) -> int:
@@ -276,6 +327,10 @@ def _reconcile_loop(stop: threading.Event) -> None:
                 asyncio.run(purge_expired_uploads())
             with contextlib.suppress(Exception):
                 purge_export_tmp()
+            with contextlib.suppress(Exception):
+                fail_stale_maintenance()
+            with contextlib.suppress(Exception):
+                schedule_weekly_integrity()
         except Exception as exc:  # reconciler는 worker를 멈추지 않는다
             log.warning("reconcile_failed", error_type=type(exc).__name__)
 

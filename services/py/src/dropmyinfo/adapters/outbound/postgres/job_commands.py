@@ -162,7 +162,9 @@ class PgJobCommands:
         self._queue.enqueue(job_id, "extract")
         return {"job_id": str(job_id), "state": "queued"}
 
-    async def reindex(self, now: datetime, only_missing: bool = True) -> dict[str, Any]:
+    async def reindex(
+        self, now: datetime, only_missing: bool = True, item_ids: list[UUID] | None = None
+    ) -> dict[str, Any]:
         """검색 색인만 다시 만든다 (index_text·embed). 원본과 추출 결과는 그대로 둔다.
 
         only_missing=True면 색인(청크·검색 필드)이나 임베딩이 빠진 자료만. 처리 중인 자료는 건너뛴다.
@@ -186,7 +188,9 @@ class PgJobCommands:
                         "AND i.processing_state IN ('READY','SEARCHABLE','PARTIAL_READY','UNSUPPORTED') "
                         "AND NOT EXISTS (SELECT 1 FROM jobs j WHERE j.item_id = i.id AND j.state IN ('queued','running'))"
                         + missing
-                    )
+                        + (" AND i.id = ANY(CAST(:ids AS uuid[]))" if item_ids else "")
+                    ),
+                    {"ids": item_ids or []},
                 )
             )
             jobs: list[UUID] = []

@@ -21,6 +21,7 @@ from dropmyinfo.adapters.inbound.http.routes import (
     internal,
     items,
     overview,
+    processing,
     search,
     tools,
 )
@@ -45,6 +46,7 @@ def build_app() -> FastAPI:
             tools.router,
             exports.router,
             backups.router,
+            processing.router,
             ai.router,
             internal.router,
         ),
