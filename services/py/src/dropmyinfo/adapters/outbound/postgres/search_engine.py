@@ -11,6 +11,7 @@
 from __future__ import annotations
 
 import asyncio
+import re
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -24,11 +25,15 @@ from dropmyinfo.adapters.outbound.postgres.item_queries import ITEM_SELECT, item
 from dropmyinfo.application.ports.embedding import EmbeddingProvider, EmbeddingUnavailable
 from dropmyinfo.domain.document import location_label
 from dropmyinfo.domain.ranking import ItemMeta, aggregate, highlight_terms, rrf, snippet
-from dropmyinfo.domain.search_text import index_tokens, normalize
+from dropmyinfo.domain.search_text import compact, index_tokens, normalize
 
 CANDIDATES = 100
 META_CANDIDATES = 50
 EF_SEARCH = 80
+# 키워드: 구 일치만으로 이만큼 모이면 AND·OR 단계는 건너뛴다. 순위 계산은 일치 후보 SCAN_CAP개 안에서만
+KEYWORD_ENOUGH = 20
+KEYWORD_SCAN_CAP = 2000
+TRIGRAM_SCAN_CAP = 1000
 # e5-base 코사인 유사도 하한: 정답 쌍 최소 0.79, 무관한 쌍 평균 0.76 (설계서 11.6 측정). 이보다 낮으면 의미 후보에서 뺀다
 SEMANTIC_MIN_SIM = 0.79
 CLUSTERS = frozenset({"documents", "sheets", "images", "notes", "other"})
@@ -81,6 +86,24 @@ def build_tsqueries(query: str) -> tuple[str | None, str | None]:
     return " & ".join(tokens), " | ".join(tokens)
 
 
+def build_phrase_tsquery(query: str) -> str | None:
+    """붙어 있는 표현을 먼저 찾는 구(phrase) 질의: 한글은 띄어쓰기를 무시한 bigram을 <->로 잇고 영문·숫자는 &.
+
+    색인 토큰도 띄어쓰기를 지운 문자열에서 bigram을 차례로 뽑으므로 "소켓 서버"는 '소켓 <-> 켓서 <-> 서버'로
+    원문에서 두 단어가 이어 나오는 청크만 맞는다. bigram이 2개 이상인 한글 구간이 없으면 None.
+    """
+    norm = normalize(query)
+    words = [t for t in index_tokens(norm) if not ("가" <= t[0] <= "힣")]
+    chains = []
+    for run in re.findall(r"[가-힣]+", compact(norm)):
+        grams = [run[i : i + 2] for i in range(len(run) - 1)]
+        if len(grams) >= 2:
+            chains.append("(" + " <-> ".join(grams) + ")")
+    if not chains:
+        return None
+    return " & ".join(chains + list(dict.fromkeys(words)))
+
+
 @dataclass
 class SearchOutcome:
     query: str
@@ -109,29 +132,40 @@ class SearchEngine:
             return list(await conn.execute(text(sql), params))
 
     async def _keyword(
-        self, tsq_and: str | None, tsq_or: str | None, where: str, p: dict[str, Any]
+        self, tsq_phrase: str | None, tsq_and: str | None, tsq_or: str | None, where: str, p: dict[str, Any]
     ) -> list[Any]:
-        if not tsq_and:
-            return []
+        """구 일치 → 단어 AND 순서로 결과가 모자랄 때만 다음 단계를 쓰고, 그래도 없으면 단어 OR.
+
+        순위(ts_rank_cd)는 일치 청크마다 tsvector를 읽어야 해 비싸다. 흔한 단어는 수만 건이 맞으므로
+        일치 후보를 KEYWORD_SCAN_CAP개까지만 모은 뒤 그 안에서 순위를 매긴다 (NFR-PERF-002).
+        """
         sql = (
-            "SELECT c.id, c.item_id FROM chunks c JOIN items i ON i.id = c.item_id "  # noqa: S608 — 고정 조각과 바인드 변수만 조합
-            f"WHERE c.is_current AND c.tsv @@ to_tsquery('simple', :tsq) AND {where} "
-            "ORDER BY ts_rank_cd(c.tsv, to_tsquery('simple', :tsq)) DESC, c.id LIMIT :n"
+            "WITH m AS (SELECT c.id, c.item_id, c.tsv FROM chunks c JOIN items i ON i.id = c.item_id "  # noqa: S608 — 고정 조각과 바인드 변수만 조합
+            f"WHERE c.is_current AND c.tsv @@ to_tsquery('simple', :tsq) AND {where} LIMIT :cap) "
+            "SELECT id, item_id FROM m ORDER BY ts_rank_cd(tsv, to_tsquery('simple', :tsq)) DESC, id LIMIT :n"
         )
-        rows = await self._rows(sql, {**p, "tsq": tsq_and, "n": CANDIDATES})
-        if not rows and tsq_or and tsq_or != tsq_and:
-            rows = await self._rows(sql, {**p, "tsq": tsq_or, "n": CANDIDATES})
+        rows: list[Any] = []
+        seen: set[Any] = set()
+        for stage, tsq in (("phrase", tsq_phrase), ("and", tsq_and), ("or", tsq_or)):
+            if not tsq or len(rows) >= KEYWORD_ENOUGH or (stage == "or" and rows):
+                continue  # OR(단어 하나만 맞아도 됨)는 앞 단계가 하나도 못 찾았을 때만
+            for r in await self._rows(sql, {**p, "tsq": tsq, "n": CANDIDATES, "cap": KEYWORD_SCAN_CAP}):
+                if r.id not in seen and len(rows) < CANDIDATES:
+                    seen.add(r.id)
+                    rows.append(r)
         return rows
 
     async def _trigram(self, q_norm: str, where: str, p: dict[str, Any]) -> list[Any]:
+        """1글자 오타용. 후보를 TRIGRAM_SCAN_CAP개로 제한한 뒤 유사도를 계산한다 (긴 본문 비교가 비싸다)."""
         if len(q_norm.replace(" ", "")) < 3:
             return []
         sql = (
-            "SELECT c.id, c.item_id FROM chunks c JOIN items i ON i.id = c.item_id "  # noqa: S608 — 고정 조각과 바인드 변수만 조합
-            f"WHERE c.is_current AND :qn <% c.text_norm AND {where} "
-            "ORDER BY word_similarity(:qn, c.text_norm) DESC, c.id LIMIT :n"
+            "WITH m AS (SELECT c.id, c.item_id, c.text_norm FROM chunks c JOIN items i ON i.id = c.item_id "  # noqa: S608 — 고정 조각과 바인드 변수만 조합
+            f"WHERE c.is_current AND c.text_norm %> :qn AND {where} LIMIT :cap) "
+            "SELECT id, item_id FROM m WHERE :qn <% text_norm "
+            "ORDER BY word_similarity(:qn, text_norm) DESC, id LIMIT :n"
         )
-        return await self._rows(sql, {**p, "qn": q_norm, "n": CANDIDATES})
+        return await self._rows(sql, {**p, "qn": q_norm, "n": CANDIDATES, "cap": TRIGRAM_SCAN_CAP})
 
     async def _semantic(self, query: str, where: str, p: dict[str, Any]) -> tuple[list[Any], bool]:
         if self._embeddings is None:
@@ -189,8 +223,9 @@ class SearchEngine:
             return SearchOutcome(query, [], 0, False, terms)
         where, p = (filters or SearchFilters()).where()
         tsq_and, tsq_or = build_tsqueries(query)
+        tsq_phrase = build_phrase_tsquery(query)
         k_rows, t_rows, (v_rows, sem_off), m_rows = await asyncio.gather(
-            self._keyword(tsq_and, tsq_or, where, p),
+            self._keyword(tsq_phrase, tsq_and, tsq_or, where, p),
             self._trigram(q_norm, where, p),
             self._semantic(query, where, p),
             self._metadata(tsq_or, q_norm, where, p),

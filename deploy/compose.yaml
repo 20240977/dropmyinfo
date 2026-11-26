@@ -70,6 +70,9 @@ services:
   postgres:
     image: pgvector/pgvector:0.8.0-pg16
     restart: unless-stopped
+    # 메모리 상한 1GB에 맞춘 설정 (기본값은 effective_cache_size 4GB로 잘못 가정한다). Phase 24 측정 기준
+    command: ["postgres", "-c", "shared_buffers=256MB", "-c", "effective_cache_size=640MB",
+              "-c", "work_mem=16MB", "-c", "maintenance_work_mem=256MB", "-c", "random_page_cost=1.1"]
     environment:
       POSTGRES_DB: dropmyinfo
       POSTGRES_USER: dropmyinfo

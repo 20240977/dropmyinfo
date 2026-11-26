@@ -974,7 +974,27 @@ item_score  = max(chunk_score) + 0.3 × second_best(chunk_score)
 결정:
 - 기본 모델은 `multilingual-e5-base` fp32로 유지한다. int8은 속도가 1.4배지만 Recall@1이 0.75로 떨어지고, 기존 fp32 벡터와 코사인 0.93으로 호환되지 않는다.
 - 스레드는 8로 둔다(`OMP_NUM_THREADS=8`). 12스레드 이득은 작고 다른 컨테이너의 CPU를 빼앗는다.
+- 성능 측정 기록은 11.7에 있다.
 - **목표 미달:** NFR-COMP-003의 "초당 20청크 이상"은 이 CPU에서 달성하지 못했다(약 6.5). 한국어 500자 ≈ 264토큰이며, 설계상 청크 목표(900자)는 더 느리다. 임베딩은 키워드 색인 뒤에 비동기로 돌므로 검색 가능 시점은 늦어지지 않는다. 남은 선택지: 더 작은 모델(e5-small, 384차원 → 스키마 변경 필요), ONNX Runtime 전환, 목표치 조정.
+
+
+### 11.7 성능 측정 기록 (Phase 24)
+
+측정: `scripts/dev/perf_search.py`(테스트 DB `dmi_perf`, 합성 자료 1만 개 × 10청크 = 10만 청크, 768차원 임베딩, 고정 시드), `tests/e2e/perf.spec.ts`.
+
+| 항목 | 목표 | 튜닝 전 | 튜닝 후 |
+|---|---|---|---|
+| 키워드 검색 p95 (NFR-PERF-002) | ≤ 800ms | 10,228ms | 554ms (캐시 데움, 100회) / 768ms (첫 60회) |
+| 혼합 검색 p95 (NFR-PERF-003) | ≤ 2초 | 8,849ms | 875ms / 1,293ms |
+| 100MB 파일 접수 표시 (NFR-PERF-001) | ≤ 2초 | — | 73ms (서버 접수 961ms, 업로드 완료 16.2초) |
+| 검색 첫 결과 (NFR-PERF-004) | ≤ 2초 | — | 449ms |
+| 처리 중 화면 요청 p95 (NFR-PERF-007) | 막히지 않음 | — | 66ms |
+
+튜닝 내용:
+- 키워드(K): 먼저 붙어 있는 표현(한글 bigram을 `<->`로 이은 구 질의)을 찾고, 모자랄 때만 단어 AND, 그래도 없을 때만 OR. 순위(`ts_rank_cd`)는 일치 후보 2,000개 안에서만 계산한다. 흔한 단어는 수만 청크가 맞아 전부 순위를 매기는 것이 병목이었다. 구 질의 덕분에 검색 품질도 Recall@5 0.92 → 0.94.
+- trigram(T): 후보 1,000개로 제한한 뒤 `word_similarity`를 계산한다.
+- PostgreSQL: 컨테이너 메모리 1GB에 맞춰 `shared_buffers=256MB`, `effective_cache_size=640MB`, `work_mem=16MB`, `maintenance_work_mem=256MB`, `random_page_cost=1.1`.
+- 대량 적재 시 HNSW 인덱스는 적재 후 한 번에 만든다. 10만×768은 `maintenance_work_mem` 640MB에서 약 6분, 256MB에서는 디스크를 반복해 읽어 2시간 넘게 걸렸다.
 
 ---
 

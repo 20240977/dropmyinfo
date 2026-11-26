@@ -202,3 +202,13 @@ def test_semantic_path_finds_paraphrase_and_debug_scores(env: Any) -> None:
     assert out.debug and all("score" in v for v in out.debug.values())
     down = run(env, "소켓", FakeEmbeddings(up=False))
     assert down.semantic_unavailable is True and down.items
+
+
+def test_phrase_query_chains_bigrams_across_spacing() -> None:
+    from dropmyinfo.adapters.outbound.postgres.search_engine import build_phrase_tsquery
+
+    assert build_phrase_tsquery("소켓 서버") == "(소켓 <-> 켓서 <-> 서버)"
+    assert build_phrase_tsquery("소켓서버") == build_phrase_tsquery("소켓 서버")
+    assert build_phrase_tsquery("TCP 소켓 서버") == "(소켓 <-> 켓서 <-> 서버) & tcp"
+    assert build_phrase_tsquery("소켓") is None  # bigram 하나면 AND와 같다
+    assert build_phrase_tsquery("socket server") is None
