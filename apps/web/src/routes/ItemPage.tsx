@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { useParams, useSearchParams } from 'react-router-dom'
+import { Link, useParams, useSearchParams } from 'react-router-dom'
 import { EmptyState, formatDate } from '../components/common'
 import { useFileActions } from '../features/ingest/fileActions'
 import { useItem, type ItemRow } from '../features/items/api'
@@ -97,6 +97,11 @@ export function ItemPage() {
           </p>
         </div>
         <div className="head-actions">
+          {item.item_kind !== 'note' && (
+            <Link className="text-link" to={`/search?q=${encodeURIComponent(item.original_name.replace(/\.[^.]+$/, ''))}`}>
+              이 파일명으로 검색
+            </Link>
+          )}
           {editable ? (
             <button
               className="primary-btn"

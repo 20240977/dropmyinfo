@@ -36,3 +36,4 @@
 /* 이력 탭 (Phase 17) */
 .history-detail { margin: 4px 0 0; color: var(--muted); font-size: .76rem; white-space: pre-wrap; word-break: break-word; }
 .data-root-path { font-family: ui-monospace, "Cascadia Code", Consolas, monospace; font-size: .8rem; word-break: break-all; }
+.match-locations { display: flex; flex-wrap: wrap; gap: 10px; }
