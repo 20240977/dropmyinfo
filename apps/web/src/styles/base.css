@@ -379,3 +379,7 @@
 .explore-query .text-link { color: #a9b6ff; font-size: .78rem; white-space: nowrap; }
 .connection .text-link { color: #c9d2ff; padding: 0; text-align: left; }
 
+
+/* Phase 38: 백업 목록 */
+.backup-row { padding: 10px 0; border-top: 1px solid var(--line); }
+.backup-row .field-label { align-items: center; }

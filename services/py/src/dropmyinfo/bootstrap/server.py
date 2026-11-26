@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+from typing import Any
 
 import uvicorn
 from fastapi import FastAPI
@@ -12,6 +13,7 @@ from dropmyinfo.adapters.inbound.http.logging import configure_logging
 from dropmyinfo.adapters.inbound.http.routes import (
     ai,
     assistant,
+    backups,
     events,
     exports,
     graph,
@@ -42,14 +44,43 @@ def build_app() -> FastAPI:
             assistant.router,
             tools.router,
             exports.router,
+            backups.router,
             ai.router,
             internal.router,
         ),
     )
 
 
+def backup_before_migration(settings: Any) -> None:
+    """적용할 마이그레이션이 있고 자료가 있으면 먼저 백업한다 (구현설계서 18.3). 실패하면 시작을 멈춘다."""
+    from datetime import UTC, datetime
+
+    from alembic.runtime.migration import MigrationContext
+    from alembic.script import ScriptDirectory
+    from sqlalchemy import create_engine, inspect, text
+
+    from dropmyinfo.adapters.outbound.backup import create_backup
+    from dropmyinfo.bootstrap.migrate import alembic_config
+
+    url = settings.sqlalchemy_url()
+    engine = create_engine(url.replace("+asyncpg", "+psycopg"))
+    try:
+        with engine.connect() as conn:
+            if not inspect(conn).has_table("items"):
+                return  # 새 설치
+            current = MigrationContext.configure(conn).get_current_revision()
+            head = ScriptDirectory.from_config(alembic_config(url)).get_current_head()
+            if current == head or not conn.execute(text("SELECT count(*) FROM items")).scalar():
+                return
+    finally:
+        engine.dispose()
+    info = create_backup(url, settings.data_dir, datetime.now(UTC), tag="pre-migration")
+    print(f"마이그레이션 전 백업: {info['name']}")
+
+
 def run_server() -> None:
     settings = get_settings()
+    backup_before_migration(settings)
     run_migrations(settings.sqlalchemy_url())
     uvicorn.run(
         "dropmyinfo.bootstrap.server:build_app",

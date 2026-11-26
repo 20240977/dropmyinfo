@@ -6,6 +6,7 @@ import { FieldRow, PageHead, formatBytes, formatDate } from '../components/commo
 import { useFileActions } from '../features/ingest/fileActions'
 import { AiSettingsTab } from '../features/ai/AiSettingsTab'
 import { Shell } from '../shell/Shell'
+import { BackupPanel } from '../features/export/BackupPanel'
 import { ExportPanel } from '../features/export/ExportPanel'
 
 // SCR-SET-001~006: 탭 순서 고정 (저장소, AI, 처리, 백업·내보내기, 시스템 상태)
@@ -104,8 +105,7 @@ function SettingsPanel({ tab }: { tab: string }) {
         <h3>내보내기</h3>
         <ExportPanel />
         <h3 style={{ marginTop: 20 }}>내부 백업</h3>
-        <p>가상 백업 성공 메시지를 표시하지 않습니다. 실제 백업은 OneDrive 외부 로컬 경로 검증 후 실행합니다.</p>
-        <span className="state partial">준비 중</span>
+        <BackupPanel />
       </div>
     )
   if (tab === 'system')

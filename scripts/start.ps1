@@ -3,12 +3,16 @@
   DropMyInfo를 시작한다: 사전 검사 → 데이터 루트 준비 → docker compose up → 브라우저 열기 (구현설계서 6.1).
 .PARAMETER DataRoot
   내부 데이터 루트. 생략하면 deploy\.env 값을 쓰고, 그것도 없으면 폴더 선택 창을 띄운다.
+.PARAMETER Restore
+  데이터 루트의 backups 안 백업 이름(예: 20261126-174810). 서비스를 멈추고 지금 DB 폴더를 postgres.bak-<시각>으로
+  옮겨 보존한 뒤, 빈 DB에 백업을 복원하고 빠진 원본을 채운다(구현설계서 18.2). 지금 데이터는 지우지 않는다.
 #>
 [CmdletBinding()]
 param(
     [string]$DataRoot,
     [switch]$NoBrowser,
     [switch]$NoBuild,
+    [string]$Restore,
     [int]$HealthTimeoutSec = 300
 )
 $ErrorActionPreference = 'Stop'
@@ -66,13 +70,50 @@ if (-not (Test-Path (Join-Path $root 'models\multilingual-e5-base\manifest.json'
     Write-Host "  uv run --no-project --with huggingface_hub==0.26.5 python scripts\fetch_models.py `"$root`"" -ForegroundColor Yellow
 }
 
-# 6. compose up
+# 6. 백업에서 복원 (선택)
+$dc = @('compose', '-f', $compose, '--env-file', $envFile)
+if ($Restore) {
+    if ($Restore -notmatch '^\d{8}-\d{6}(-[a-z0-9-]{1,30})?$' -or -not (Test-Path (Join-Path $root "backups\$Restore\db.dump"))) {
+        Write-Host "백업을 찾을 수 없습니다: $root\backups\$Restore" -ForegroundColor Red; exit 1
+    }
+    Write-Host "백업 $Restore 에서 복원합니다. 지금 데이터는 지우지 않고 옆에 남겨 둡니다." -ForegroundColor Cyan
+    # PowerShell 5.1은 Stop 모드에서 docker의 stderr 출력을 오류로 바꾼다. 이 구간은 종료 코드로 판단한다
+    $ErrorActionPreference = 'Continue'
+    & docker @dc stop web api worker postgres *> $null
+    $pg = Join-Path $root 'postgres'
+    if (Test-Path $pg) {
+        $bak = Join-Path $root ("postgres.bak-" + (Get-Date -Format 'yyyyMMdd-HHmmss'))
+        Move-Item -LiteralPath $pg -Destination $bak
+        Write-Host "기존 DB를 보존했습니다: $bak"
+    }
+    New-Item -ItemType Directory -Force $pg | Out-Null
+    if (-not $NoBuild) {
+        & docker @dc build api
+        if ($LASTEXITCODE -ne 0) { Write-Host '이미지를 만들지 못했습니다.' -ForegroundColor Red; exit 1 }
+    }
+    & docker @dc up -d postgres redis
+    if ($LASTEXITCODE -ne 0) { Write-Host 'DB를 시작하지 못했습니다.' -ForegroundColor Red; exit 1 }
+    $pgReady = $false
+    for ($i = 0; $i -lt 60; $i++) {
+        # 첫 초기화 중 임시 서버는 소켓만 연다. TCP로 확인해야 실제 기동을 기다린다
+        & docker @dc exec -T postgres pg_isready -h 127.0.0.1 -U dropmyinfo -d dropmyinfo *> $null
+        if ($LASTEXITCODE -eq 0) { $pgReady = $true; break }
+        Start-Sleep -Seconds 2
+    }
+    if (-not $pgReady) { Write-Host 'DB가 준비되지 않았습니다.' -ForegroundColor Red; exit 1 }
+    & docker @dc run --rm --no-deps api dropmyinfo restore-db $Restore
+    if ($LASTEXITCODE -ne 0) { Write-Host '복원에 실패했습니다. 보존한 postgres.bak-* 폴더로 되돌릴 수 있습니다.' -ForegroundColor Red; exit 1 }
+    $NoBuild = $true
+    $ErrorActionPreference = 'Stop'
+}
+
+# 7. compose up
 $composeArgs = @('compose', '-f', $compose, '--env-file', $envFile, 'up', '-d')
 if (-not $NoBuild) { $composeArgs += '--build' }
 & docker @composeArgs
 if ($LASTEXITCODE -ne 0) { Write-Host 'docker compose 실행에 실패했습니다.' -ForegroundColor Red; exit 1 }
 
-# 7. 준비 대기
+# 8. 준비 대기
 $deadline = (Get-Date).AddSeconds($HealthTimeoutSec)
 $ready = $false
 while ((Get-Date) -lt $deadline) {

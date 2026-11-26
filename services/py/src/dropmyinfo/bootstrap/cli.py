@@ -18,6 +18,8 @@ def main(argv: list[str] | None = None) -> int:
     rx = sub.add_parser("reindex", help="검색 색인(청크·검색 필드·임베딩)이 빠진 자료를 다시 색인")
     rx.add_argument("--all", action="store_true", help="빠진 것만이 아니라 모든 완료 자료를 다시 색인")
     sub.add_parser("rebuild-relations", help="모든 자료의 주제·개체·비슷한 자료 관계를 다시 만든다")
+    rs = sub.add_parser("restore-db", help="빈 DB에 백업을 복원한다(start.ps1 -Restore가 부른다)")
+    rs.add_argument("name", help="backups 폴더 안 백업 이름")
     args = parser.parse_args(argv)
 
     if args.command == "version":
@@ -58,6 +60,52 @@ def main(argv: list[str] | None = None) -> int:
                 await engine.dispose()
 
         print(asyncio.run(go()))
+        return 0
+    if args.command == "restore-db":
+        # start.ps1 -Restore가 빈 DB를 띄운 뒤 부른다 (구현설계서 18.2): pg_restore → 빠진 원본을 백업에서 채움
+        import shutil
+        import subprocess
+
+        from dropmyinfo.adapters.outbound.backup import _pg_env
+        from dropmyinfo.bootstrap.settings import get_settings
+
+        settings = get_settings()
+        folder = settings.data_dir / "backups" / args.name
+        if "/" in args.name or args.name.startswith(".") or not (folder / "db.dump").exists():
+            print(f"백업을 찾을 수 없습니다: {args.name}")
+            return 1
+        env, db = _pg_env(settings.sqlalchemy_url())
+        r = subprocess.run(  # noqa: S603 - 고정 인자, 셸 없음
+            ["pg_restore", "--no-owner", "--exit-on-error", "-d", db, str(folder / "db.dump")],  # noqa: S607
+            env=env,
+            capture_output=True,
+            text=True,
+        )
+        if r.returncode != 0:
+            print("pg_restore 실패:", r.stderr.strip()[-500:])
+            return 1
+        # 복원한 DB는 백업한 설치의 ID를 갖고 있다. 의도한 복원이므로 지금 데이터 루트의 설치 ID로 맞춘다
+        # (그대로 두면 시작 확인이 '다른 설치의 데이터베이스'로 막는다)
+        import json as _json
+
+        from sqlalchemy import create_engine, text
+
+        install = settings.config_dir / "install.json"
+        if install.exists():
+            new_id = _json.loads(install.read_text(encoding="utf-8")).get("installation_id")
+            eng = create_engine(settings.sqlalchemy_url().replace("+asyncpg", "+psycopg"))
+            with eng.begin() as conn:
+                conn.execute(text("UPDATE installation SET id = :id"), {"id": new_id})
+            eng.dispose()
+        restored = 0
+        for src in (folder / "originals").rglob("*"):
+            if src.is_file():
+                dst = settings.data_dir / src.relative_to(folder)
+                if not dst.exists():
+                    dst.parent.mkdir(parents=True, exist_ok=True)
+                    shutil.copy2(src, dst)
+                    restored += 1
+        print(f"복원 완료: DB와 원본 {restored}개")
         return 0
     if args.command == "rebuild-relations":
         import asyncio

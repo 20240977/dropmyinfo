@@ -1342,6 +1342,15 @@ item_score  = max(chunk_score) + 0.3 × second_best(chunk_score)
 - 다른 위치로의 백업 사본이 필요하면 전체 내보내기(7.6)를 쓴다.
 - 복원 검증: 임시 DB(`dropmyinfo_restore_check`)에 복원 → 자료 수·해시·관계 수 비교 → 대표 검색 질의 5개 결과 비교 → 결과 보고. 실제 전환은 `start.ps1 -Restore <backup>`이 서비스를 멈춘 뒤 수행하고, 기존 데이터는 `postgres.bak-<timestamp>`로 남긴다.
 - ChatGPT 토큰은 백업에서 제외한다.
+- **구현 (Phase 38):**
+  - 백업 모듈은 `adapters/outbound/backup.py`다. 쓰기 일시 정지는 Redis 키 `dmi:maintenance`(TTL 30분)로 한다. api는 쓰기 요청에 재시도 가능한 503 `MAINTENANCE_BACKUP`(Retry-After 5)을 돌려주고, worker는 처리 작업을 15초 뒤로 미룬다.
+  - api·worker 이미지에 PGDG의 `postgresql-client-16`을 넣었다. 데비안 기본 15로는 16 서버를 백업할 수 없다.
+  - 원본은 이전 백업에 같은 해시가 있으면 하드 링크로 공유한다. 개발 데이터에서 첫 백업은 130MB, 두 번째는 DB만 새로 써서 19MB였다.
+  - 백업 폴더는 `.<이름>.partial`에서 만들어, 끝난 뒤에만 이름을 바꾼다.
+  - 복원 검증은 `dropmyinfo_restore_check` DB에 `pg_restore`한 뒤 비교한다. 비교 항목은 자료·원본·관계·청크 수, 원본 해시 목록의 md5, 백업 때 자료 수, 최근 자료 제목으로 고른 대표 검색 5개, 백업 파일 매니페스트 전수다. 결과는 `restore_check.json`에 남기고 검증 DB는 지운다.
+  - `start.ps1 -Restore <이름>`의 순서는 다음과 같다. ① 서비스 정지 ② `postgres`를 `postgres.bak-<시각>`으로 옮겨 보존 ③ api 이미지 빌드 ④ 빈 DB 기동(첫 초기화의 임시 서버는 소켓만 열므로 TCP `pg_isready`로 대기) ⑤ `dropmyinfo restore-db`(`pg_restore` → `installation.id`를 지금 데이터 루트의 설치 ID로 맞춤 → 빠진 원본 복사) ⑥ 전체 기동. 설치 ID를 맞추지 않으면 시작 확인이 '다른 설치의 데이터베이스'로 막는다.
+  - 새 데이터 루트에 복원해 확인한 결과, 자료 수 259 일치, 원본 표본 20개 해시 일치, 검색 5개 일치였다.
+  - 마이그레이션 전 자동 백업: api 시작 때 적용할 마이그레이션이 있고 자료가 있으면 `-pre-migration` 백업을 먼저 만든다.
 
 ### 18.3 마이그레이션
 

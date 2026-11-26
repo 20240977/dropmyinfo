@@ -67,6 +67,13 @@ def process_item(job_id: str, step: str) -> None:
     if step == "export":
         run_export(UUID(job_id))
         return
+    if step in ("backup", "restore_validate"):
+        run_maintenance(UUID(job_id), step)
+        return
+    if maintenance_active():
+        # 백업 중에는 처리를 잠시 미룬다(구현설계서 18.2). 백업이 끝나면 이어서 처리된다
+        DramatiqJobQueue(broker).enqueue(UUID(job_id), step, delay_ms=15_000)
+        return
     runner, _rec = runtime()
     if step == "analyze":
         # 자동 분석(ai_analyze): 동의·민감 자료 확인 뒤 ChatGPT로 보낸다 (Phase 28)
@@ -148,6 +155,97 @@ def run_export(job_id: UUID) -> None:
             )
             _event(conn, "export.failed", {"job_id": str(job_id)})
         log.warning("export_failed", job_id=str(job_id), error_type=type(exc).__name__)
+    events.notify()
+
+
+def maintenance_active() -> bool:
+    try:
+        import redis
+
+        r = redis.Redis.from_url(get_settings().redis_url, socket_timeout=0.5)
+        try:
+            return bool(r.exists("dmi:maintenance"))
+        finally:
+            r.close()
+    except Exception:
+        return False
+
+
+def run_maintenance(job_id: UUID, step: str) -> None:
+    """백업(쓰기 멈춤 → pg_dump → 원본 증분 → 매니페스트 → 재개)과 복원 검증 작업 (Phase 38, 구현설계서 18.2)."""
+    import json
+
+    from sqlalchemy import text
+
+    from dropmyinfo.adapters.outbound.backup import create_backup, validate_backup, writes_paused
+    from dropmyinfo.adapters.outbound.postgres.job_store import _event
+
+    settings = get_settings()
+    engine = sync_engine(settings.sqlalchemy_url())
+    events = RedisEventNotifier(settings.redis_url)
+    with engine.begin() as conn:
+        row = conn.execute(
+            text(
+                "UPDATE jobs SET state = 'running', started_at = :now, attempt_count = attempt_count + 1 "
+                "WHERE id = :id AND state = 'queued' RETURNING options"
+            ),
+            {"id": job_id, "now": utc_now()},
+        ).first()
+    if row is None:
+        return
+    options = row.options or {}
+
+    def progress(done: int, total: int) -> None:
+        if done % 50 == 0 or done == total:
+            with engine.begin() as c:
+                c.execute(
+                    text(
+                        "UPDATE jobs SET progress_current = :d, progress_total = :t, heartbeat_at = :now WHERE id = :id"
+                    ),
+                    {"d": done, "t": total, "now": utc_now(), "id": job_id},
+                )
+
+    try:
+        if step == "backup":
+            with writes_paused(settings.redis_url, "backup"):
+                result = create_backup(
+                    settings.sqlalchemy_url(), settings.data_dir, utc_now(), options.get("tag", ""), progress
+                )
+        else:
+            result = validate_backup(
+                settings.sqlalchemy_url(), settings.data_dir, str(options["name"]), utc_now()
+            )
+        with engine.begin() as conn:
+            conn.execute(
+                text(
+                    "UPDATE jobs SET state = 'succeeded', finished_at = :now, result = CAST(:r AS jsonb) WHERE id = :id"
+                ),
+                {"now": utc_now(), "r": json.dumps(result, ensure_ascii=False, default=str), "id": job_id},
+            )
+            _event(conn, f"{step}.done", {"job_id": str(job_id)})
+        log.info("maintenance_done", job_id=str(job_id), step=step)
+    except Exception as exc:
+        msg = (
+            "백업을 만들지 못했습니다. 저장 공간을 확인한 뒤 다시 시도하세요."
+            if step == "backup"
+            else "복원 검증을 하지 못했습니다."
+        )
+        with engine.begin() as conn:
+            conn.execute(
+                text(
+                    "UPDATE jobs SET state = 'failed', finished_at = :now, error_code = :c, user_error_message = :m "
+                    "WHERE id = :id"
+                ),
+                {"now": utc_now(), "c": step.upper() + "_FAILED", "m": msg, "id": job_id},
+            )
+            _event(conn, f"{step}.failed", {"job_id": str(job_id)})
+        log.warning(
+            "maintenance_failed",
+            job_id=str(job_id),
+            step=step,
+            error_type=type(exc).__name__,
+            error=str(exc)[:300],
+        )
     events.notify()
 
 

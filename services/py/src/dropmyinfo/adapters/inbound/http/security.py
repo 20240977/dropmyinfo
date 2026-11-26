@@ -11,6 +11,7 @@ import hmac
 import secrets
 import time
 import uuid
+from typing import Any
 
 import structlog
 from starlette.middleware.base import BaseHTTPMiddleware, RequestResponseEndpoint
@@ -37,10 +38,17 @@ def new_csrf_token() -> str:
     return secrets.token_urlsafe(32)
 
 
+# 백업 중에도 허용하는 쓰기: 세션·시스템·백업 자체·내부 API
+MAINTENANCE_EXEMPT = ("/api/v1/session", "/api/v1/system/", "/api/v1/backups", "/api/v1/internal/")
+
+
 class SecurityMiddleware(BaseHTTPMiddleware):
     def __init__(self, app: ASGIApp, ctx: AppContext) -> None:
         super().__init__(app)
         self.ctx = ctx
+        self._redis: Any = None
+        self._pause_checked = -10.0
+        self._pause_value = False
 
     async def dispatch(self, request: Request, call_next: RequestResponseEndpoint) -> Response:
         request_id = "req_" + uuid.uuid4().hex[:16]
@@ -52,6 +60,15 @@ class SecurityMiddleware(BaseHTTPMiddleware):
             denied = self._check(request, path)
             if denied is not None:
                 return denied
+            if (
+                request.method in UNSAFE_METHODS
+                and not path.startswith(MAINTENANCE_EXEMPT)
+                and await self._paused()
+            ):
+                body = error_body(
+                    request, "MAINTENANCE_BACKUP", "백업 중입니다. 잠시 뒤 자동으로 다시 시도합니다.", True
+                )
+                return JSONResponse(body, status_code=503, headers={"Retry-After": "5"})
             response = await call_next(request)
             response.headers["X-Request-ID"] = request_id
             response.headers.setdefault("Cache-Control", "no-store")
@@ -64,6 +81,22 @@ class SecurityMiddleware(BaseHTTPMiddleware):
                 duration_ms=round((time.perf_counter() - started) * 1000, 1),
             )
             structlog.contextvars.unbind_contextvars("request_id")
+
+    async def _paused(self) -> bool:
+        """백업 중 쓰기 대기 (구현설계서 18.2): Redis 키 dmi:maintenance. 1초 동안 결과를 기억한다."""
+        now = time.monotonic()
+        if now - self._pause_checked < 1.0:
+            return self._pause_value
+        self._pause_checked = now
+        try:
+            import redis.asyncio as aioredis
+
+            if self._redis is None:
+                self._redis = aioredis.from_url(self.ctx.service("redis_url"), socket_timeout=0.5)
+            self._pause_value = bool(await self._redis.exists("dmi:maintenance"))
+        except Exception:
+            self._pause_value = False
+        return self._pause_value
 
     def _deny(self, request: Request, status: int, code: str, message: str) -> JSONResponse:
         return JSONResponse(error_body(request, code, message, False), status_code=status)
