@@ -53,10 +53,16 @@ async def submit_password(request: Request, item_id: UUID, body: PasswordIn) -> 
 
 @router.get("/items")
 async def list_items(
-    request: Request, status: str = "all", sort: str = "saved", cursor: str | None = None, limit: int = 50
+    request: Request,
+    status: str = "all",
+    sort: str = "saved",
+    cursor: str | None = None,
+    limit: int = 50,
+    trashed: bool = False,
 ) -> dict[str, Any]:
+    """trashed=true면 삭제함(앱 기록만 삭제한 자료) 목록."""
     q = request.app.state.ctx.service("item_queries")
-    result: dict[str, Any] = await q.list_items(status, sort, cursor, max(1, min(limit, 200)))
+    result: dict[str, Any] = await q.list_items(status, sort, cursor, max(1, min(limit, 200)), trashed)
     return result
 
 
@@ -214,6 +220,28 @@ async def patch_item(request: Request, item_id: UUID, body: ItemPatch) -> dict[s
     """사용자 제목(빈 값이면 자동 제목으로 되돌림)과 사용자 태그."""
     svc = request.app.state.ctx.service("edits")
     return await _edit(svc.update_meta(item_id, body.title, "title" in body.model_fields_set, body.tags))
+
+
+@router.get("/items/{item_id}/versions")
+async def item_versions(request: Request, item_id: UUID) -> dict[str, Any]:
+    return await _edit(request.app.state.ctx.service("edits").versions(item_id))
+
+
+@router.post("/items/{item_id}/versions/{version_id}/restore")
+async def restore_version(request: Request, item_id: UUID, version_id: UUID) -> dict[str, Any]:
+    """이전 버전 복원: 새 버전으로 만들고 다시 처리한다(FR-EDT-004)."""
+    return await _edit(request.app.state.ctx.service("edits").restore_version(item_id, version_id))
+
+
+@router.delete("/items/{item_id}")
+async def delete_item(request: Request, item_id: UUID) -> dict[str, Any]:
+    """앱 기록만 삭제함으로 옮긴다(FR-STO-007). PC의 원본 파일과 내부 원본은 지우지 않는다."""
+    return await _edit(request.app.state.ctx.service("edits").set_deleted(item_id, True))
+
+
+@router.post("/items/{item_id}/restore")
+async def restore_item(request: Request, item_id: UUID) -> dict[str, Any]:
+    return await _edit(request.app.state.ctx.service("edits").set_deleted(item_id, False))
 
 
 @router.get("/items/{item_id}/history")

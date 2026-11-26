@@ -3,6 +3,7 @@ import { EmptyState, PageHead } from '../components/common'
 import { useFileActions } from '../features/ingest/fileActions'
 import { useItems } from '../features/items/api'
 import { ItemListRow } from '../features/items/parts'
+import { useTrash, useTrashActions } from '../features/items/trash'
 import { Shell } from '../shell/Shell'
 
 function useEmptyAction() {
@@ -40,10 +41,34 @@ export function RecentPage() {
 
 export function TrashPage() {
   const onAction = useEmptyAction()
+  // SCR-TRASH-001 (Phase 40, FR-STO-007): 앱 기록만 삭제한 자료. PC 원본·내부 원본은 그대로라 언제든 되돌린다
+  const { data, fetchNextPage, hasNextPage, isFetchingNextPage } = useTrash()
+  const { restore } = useTrashActions()
+  const items = data?.pages.flatMap((p) => p.items) ?? []
   return (
     <Shell>
       <PageHead title="삭제함" sub="DropMyInfo는 PC의 실제 파일을 삭제하지 않습니다." />
-      <EmptyState title="삭제된 자료가 없습니다" message="안전을 위해 실제 PC 파일 삭제 기능을 제공하지 않습니다." action="pick-files" onAction={onAction} />
+      {items.length ? (
+        <div className="card panel">
+          <div className="list" aria-label="삭제한 자료 목록">
+            {items.map((item) => (
+              <div className="trash-row" key={item.id}>
+                <ItemListRow item={item} />
+                <button className="soft-btn" onClick={() => void restore(item)}>
+                  되돌리기
+                </button>
+              </div>
+            ))}
+          </div>
+          {hasNextPage && (
+            <button className="soft-btn" style={{ marginTop: 14 }} disabled={isFetchingNextPage} onClick={() => void fetchNextPage()}>
+              더 보기
+            </button>
+          )}
+        </div>
+      ) : (
+        <EmptyState title="삭제된 자료가 없습니다" message="안전을 위해 실제 PC 파일 삭제 기능을 제공하지 않습니다." action="pick-files" onAction={onAction} />
+      )}
     </Shell>
   )
 }

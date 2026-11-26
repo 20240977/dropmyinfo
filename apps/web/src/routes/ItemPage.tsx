@@ -19,6 +19,7 @@ import {
 import { originalUrl, parseTarget, useItemContent, type ItemContent } from '../features/viewer/content'
 import { Shell } from '../shell/Shell'
 import { ExportButton } from '../features/export/ExportButton'
+import { DeleteButton } from '../features/items/trash'
 
 // SCR-ITEM-001 (프로토타입 renderItem, PRD UI-5.7·5.8)
 
@@ -121,6 +122,7 @@ export function ItemPage() {
             </a>
           )}
           <ExportButton itemId={item.id} title={item.display_title} />
+          <DeleteButton item={item} />
           {!editable && item.item_kind !== 'url' && (
             <a className="primary-btn" href={originalUrl(item.id, true)}>
               원본 내려받기

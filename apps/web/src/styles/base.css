@@ -383,3 +383,7 @@
 /* Phase 38: 백업 목록 */
 .backup-row { padding: 10px 0; border-top: 1px solid var(--line); }
 .backup-row .field-label { align-items: center; }
+
+/* Phase 40: 삭제함 */
+.trash-row { display: flex; align-items: center; gap: 10px; }
+.trash-row > :first-child { flex: 1; min-width: 0; }

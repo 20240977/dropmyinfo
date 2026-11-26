@@ -111,6 +111,64 @@ class EditService:
             "changed": True,
         }
 
+    async def restore_version(self, item_id: UUID, version_id: UUID) -> dict[str, Any]:
+        """이력 탭에서 이전 버전 복원 (FR-EDT-004): 옛 버전의 원본을 가리키는 새 버전을 만들고 다시 처리한다.
+        복원도 새 버전·새 이력으로 남는다. 옛 버전과 지금 버전은 그대로 보존된다."""
+        target = await self._target(item_id)
+        versions = await self._repo.versions(item_id)
+        old = next((v for v in versions if v["id"] == str(version_id)), None)
+        if old is None or not old["sha256"]:
+            raise IngestError(404, "VERSION_NOT_FOUND", "복원할 버전을 찾을 수 없습니다.")
+        if old["current"]:
+            raise IngestError(409, "ALREADY_CURRENT", "이미 지금 버전입니다.")
+        if not self._blobs.exists(old["sha256"]):
+            raise IngestError(409, "ORIGINAL_MISSING", "이 버전의 원본이 없어 복원할 수 없습니다.")
+        system_title = target.system_title
+        old_body = ""
+        if target.item_kind in EDITABLE_KINDS:
+            old_body = self._blobs.path_of(old["sha256"]).read_text("utf-8", errors="replace")
+            system_title = title_from_text(old_body)
+        new = NewVersion(
+            item_id=item_id,
+            base_version_id=target.current_version_id,
+            version_id=uuid4(),
+            job_id=uuid4(),
+            blob_sha256=old["sha256"],
+            blob_size=old["size_bytes"],
+            blob_mime=old["mime"] or "application/octet-stream",
+            blob_storage_path=old["storage_path"] or "",  # 이미 blobs에 있는 원본이라 새로 넣지 않는다
+            system_title=system_title,
+            user_title=target.user_title,
+            title_changed=False,
+            before_preview=f"{target.version_no}판",
+            after_preview=f"{old['version_no']}판 복원" + (f": {preview(old_body)}" if old_body else ""),
+        )
+        try:
+            version_no = await self._repo.save_version(new, self._clock())
+        except VersionConflict as exc:
+            raise IngestError(
+                409,
+                "VERSION_CONFLICT",
+                "다른 곳에서 먼저 저장된 버전이 있습니다. 새로 불러온 뒤 다시 시도하세요.",
+            ) from exc
+        self._queue.enqueue(new.job_id, "extract")
+        return {
+            "version_id": str(new.version_id),
+            "version_no": version_no,
+            "restored_from": old["version_no"],
+        }
+
+    async def versions(self, item_id: UUID) -> dict[str, Any]:
+        await self._target(item_id)
+        rows = await self._repo.versions(item_id)
+        return {"versions": [{k: v for k, v in r.items() if k not in ("storage_path",)} for r in rows]}
+
+    async def set_deleted(self, item_id: UUID, deleted: bool) -> dict[str, Any]:
+        changed = await self._repo.set_deleted(item_id, deleted, self._clock())
+        if changed is None:
+            raise IngestError(404, "NOT_FOUND", "자료를 찾을 수 없습니다.")
+        return {"deleted": deleted, "changed": changed}
+
     async def save_annotation(self, item_id: UUID, body: str) -> dict[str, Any]:
         if len(body) > MAX_ANNOTATION_CHARS:
             raise IngestError(413, "ANNOTATION_TOO_LARGE", "메모가 너무 깁니다.")

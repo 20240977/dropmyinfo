@@ -259,6 +259,54 @@ class PgItemEditRepository:
                 await add_event(conn, "item.updated", {"item_id": item_id})
         return changed
 
+    async def versions(self, item_id: UUID) -> list[dict[str, Any]]:
+        """자료의 모든 버전 (이전 버전 복원용, FR-EDT-004)."""
+        async with self._engine.connect() as conn:
+            rows = await conn.execute(
+                text(
+                    "SELECT v.id, v.version_no, v.blob_sha256, v.created_by, v.created_at, b.size_bytes, b.mime, "
+                    "b.storage_path, (v.id = i.current_version_id) AS current FROM item_versions v "
+                    "JOIN items i ON i.id = v.item_id LEFT JOIN blobs b ON b.sha256 = v.blob_sha256 "
+                    "WHERE v.item_id = :id ORDER BY v.version_no DESC"
+                ),
+                {"id": item_id},
+            )
+            return [
+                {
+                    "id": str(r.id),
+                    "version_no": r.version_no,
+                    "sha256": r.blob_sha256,
+                    "created_by": r.created_by,
+                    "created_at": r.created_at.isoformat(),
+                    "size_bytes": int(r.size_bytes or 0),
+                    "mime": r.mime,
+                    "storage_path": r.storage_path,
+                    "current": bool(r.current),
+                }
+                for r in rows
+            ]
+
+    async def set_deleted(self, item_id: UUID, deleted: bool, now: datetime) -> bool | None:
+        """앱 기록만 삭제함으로 옮기거나 되돌린다(FR-STO-007). PC 원본·내부 원본은 건드리지 않는다.
+        자료가 없으면 None, 이미 그 상태면 False."""
+        async with self._engine.begin() as conn:
+            cur = (
+                await conn.execute(
+                    text("SELECT deleted_at FROM items WHERE id = :id FOR UPDATE"), {"id": item_id}
+                )
+            ).first()
+            if cur is None:
+                return None
+            if (cur.deleted_at is not None) == deleted:
+                return False
+            await conn.execute(
+                text("UPDATE items SET deleted_at = :d, updated_at = :now WHERE id = :id"),
+                {"d": now if deleted else None, "now": now, "id": item_id},
+            )
+            await add_revision(conn, item_id, "deleted", not deleted, deleted, now)
+            await add_event(conn, "item.updated", {"item_id": item_id, "deleted": deleted})
+        return True
+
     async def history(self, item_id: UUID) -> list[dict[str, Any]]:
         async with self._engine.connect() as conn:
             revs = list(

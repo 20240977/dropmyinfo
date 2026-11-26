@@ -121,6 +121,7 @@ function SettingsPanel({ tab }: { tab: string }) {
         </div>
       </div>
     )
+  const hasItems = overview.item_count > 0
   return (
     <>
       <div className="settings-section">
@@ -143,19 +144,24 @@ function SettingsPanel({ tab }: { tab: string }) {
       <div className="settings-section">
         <h3>프로젝트 저장 경계</h3>
         <p>
-          DropMyInfo의 소스코드, Docker 데이터, 데이터베이스, 검색 색인과 내부 백업만 OneDrive 밖의 로컬 저장소에 둡니다. 사용자가 검색·복사·정리하는 자료
-          위치에는 이 제한을 적용하지 않습니다.
+          DropMyInfo의 소스코드, Docker 데이터, 데이터베이스, 검색 색인과 내부 백업만 OneDrive 밖의 로컬 저장소에 둡니다. 사용자가 검색·복사·정리하는 자료 위치에는 이
+          제한을 적용하지 않습니다.
         </p>
         <StorageInfo />
-        <p className="section-sub" style={{ marginTop: 10 }}>
-          저장 위치를 옮기려면 DropMyInfo를 닫고 PowerShell에서 <code>scripts\start.ps1 -ChangeDataRoot &lt;새 경로&gt;</code>를 실행하세요. 복사하고 해시를 확인한 뒤
-          전환하며, 지금 위치는 지우지 않습니다.
-        </p>
+        {hasItems && (
+          <p className="section-sub" style={{ marginTop: 10 }}>
+            저장 위치를 옮기려면 DropMyInfo를 닫고 PowerShell에서 <code>scripts\start.ps1 -ChangeDataRoot &lt;새 경로&gt;</code>를 실행하세요. 복사하고 해시를 확인한 뒤
+            전환하며, 지금 위치는 지우지 않습니다.
+          </p>
+        )}
       </div>
-      <div className="settings-section">
-        <h3>무결성 검사</h3>
-        <IntegrityPanel />
-      </div>
+      {/* 자료가 없을 때는 프로토타입의 빈 상태와 같게 둔다(검사할 원본이 없다) */}
+      {hasItems && (
+        <div className="settings-section">
+          <h3>무결성 검사</h3>
+          <IntegrityPanel />
+        </div>
+      )}
     </>
   )
 }

@@ -438,6 +438,12 @@ sequenceDiagram
 - 감사 기록: 요청 원문 해시, 계획, 승인 시각, 파일별 결과를 `assistant_runs`·`assistant_run_items`에 남긴다. 원문 명령 전체는 저장하지 않고 주제만 저장한다.
 - 이동·삭제·덮어쓰기는 허용 작업 목록에 없다(FR-AST-008).
 
+### 7.5-1 클립보드 붙여넣기 (Phase 40, FR-ING-003)
+
+- 자료 추가 창(`Ctrl+U`)에서 사용자가 붙여 넣을 때만 `paste` 이벤트로 읽는다. `navigator.clipboard.read`로 몰래 읽지 않는다.
+- 이미지·파일이면 일반 파일 접수 경로(해시·중복 확인·업로드)로 보낸다. 클립보드 이미지는 이름이 `image.png`로 같은 경우가 많아 `붙여넣은 이미지 <시각>.png`로 바꾼다. 이후 OCR을 거쳐 검색된다.
+- 글이면 메모로 저장하고, URL 하나면 URL 칸에 채운다. URL 칸에 붙여 넣은 글은 그대로 입력된다.
+
 ### 7.6 내보내기
 
 - 단일·전체 내보내기는 서버가 ZIP을 스트리밍으로 만든다: `originals/`, `normalized/`(Markdown·JSON), `metadata.json`, `notes/`, `manifest.sha256`.
@@ -1188,7 +1194,8 @@ item_score  = max(chunk_score) + 0.3 × second_best(chunk_score)
 | | `PATCH /items/{id}` | 사용자 확정 제목·태그 |
 | | `GET /items/{id}/history` | 이력 탭 |
 | | `POST /items/{id}/reprocess` | 재분석 |
-| | `DELETE /items/{id}`, `POST /items/{id}/restore` | 후속용, MVP UI 비노출 |
+| | `DELETE /items/{id}`, `POST /items/{id}/restore` | (Phase 40) 앱 기록만 삭제함으로 옮김·되돌림(`deleted_at`, 이력 `deleted`). PC 원본·내부 원본은 지우지 않음. 삭제함 목록은 `GET /items?trashed=true` |
+| | `GET /items/{id}/versions`, `POST /items/{id}/versions/{vid}/restore` | (Phase 40) 이전 버전 복원: 옛 버전 원본을 가리키는 새 버전을 만들고 다시 처리(FR-EDT-004). 옛 버전·지금 버전 모두 보존, 이력 `body`에 'N판 복원' |
 | 작업 | `GET /jobs?state=`, `GET /jobs/{id}`, `POST /jobs/{id}/retry {method}`, `POST /jobs/{id}/cancel`, `POST /jobs/retry-failed` | 작업 상태 |
 | 검색 | `POST /search {q, filters, cursor}` | 11장 |
 | 질문 | `POST /ask {q, scope, allow_sensitive_item_ids}` → `{answer_id}` | 이후 SSE `answer.*` |

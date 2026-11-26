@@ -46,7 +46,10 @@ test('정리 명령으로 고른 폴더에 복사하고 원본은 그대로 둔�
   const runOnce = async () => {
     await page.goto(`/assistant?tool=organize&cmd=${encodeURIComponent(`${tag} 관련 파일 폴더로 모아줘`)}`)
     const plan = page.getByTestId('organize-plan')
-    await expect(plan).toContainText('실제 파일 1개')
+    // 이전 실행이 남긴 비슷한 시험 메모도 의미가 아주 가까워 대상에 들 수 있다. 몇 개든 그만큼 복사되는지 본다
+    await expect(plan).toContainText(/실제 파일 \d+개/)
+    const count = Number(/실제 파일 (\d+)개/.exec((await plan.textContent()) ?? '')![1])
+    expect(count).toBeGreaterThanOrEqual(1)
     await plan.getByRole('button', { name: '대상 폴더 선택' }).click()
     const confirm = page.getByTestId('organize-confirm')
     await expect(confirm).toContainText('“e2e-dest”')
@@ -54,7 +57,7 @@ test('정리 명령으로 고른 폴더에 복사하고 원본은 그대로 둔�
     await confirm.getByRole('button', { name: '복사 시작' }).click()
     const result = page.getByTestId('organize-result')
     await expect(result).toContainText('정리 완료', { timeout: 30_000 })
-    await expect(result).toContainText('복사 1개')
+    await expect(result).toContainText(`복사 ${count}개`)
     await expect(result).toContainText('실행 상태 completed')
     return (await result.locator('strong').first().textContent()) ?? ''
   }
@@ -73,15 +76,19 @@ test('정리 명령으로 고른 폴더에 복사하고 원본은 그대로 둔�
       return out
     }, folder)
   const first = await listing()
-  const fileName = Object.keys(first).find((n) => n !== '.dropmyinfo-run.json')!
-  expect(first[fileName]).toBe(before) // 복사본 = 내부 원본
+  const fileName = Object.keys(first).find((n) => first[n] === before)! // 만든 메모의 복사본 = 내부 원본
+  expect(fileName).toBeTruthy()
   expect(Object.keys(first)).toContain('.dropmyinfo-run.json')
 
   // 새 명령(새 계획·새 run_key)으로 같은 폴더에 다시 복사하면 덮어쓰지 않고 _2 이름으로 쓴다
   await runOnce()
   const second = await listing()
   expect(second[fileName]).toBe(before)
-  expect(Object.keys(second).filter((n) => n !== '.dropmyinfo-run.json').sort()).toEqual([fileName, fileName.replace(/(\.[^.]+)?$/, '_2$1')].sort())
+  const mine = Object.keys(second).filter((n) => second[n] === before)
+  expect(mine).toHaveLength(2) // 같은 메모의 두 번째 복사본이 새 이름으로 하나 더 생긴다
+  expect(mine).toContain(fileName)
+  expect(mine.find((n) => n !== fileName)).toMatch(/_\d+(\.[^.]+)?$/)
+  for (const [n, h] of Object.entries(first)) if (n !== '.dropmyinfo-run.json') expect(second[n]).toBe(h) // 첫 실행 파일은 덮어쓰지 않았다
 
   expect(await sha(page, `/api/v1/items/${id}/original`)).toBe(before) // 원본 해시 불변
 })

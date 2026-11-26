@@ -2,7 +2,7 @@
 // 실제 ChatGPT 연결이 필요하다(연결되지 않았으면 건너뜀). 분석 요청 1회로 플랜 한도를 조금 쓴다.
 import { expect, test } from '@playwright/test'
 
-test.setTimeout(300_000)
+test.setTimeout(600_000)
 
 test('재분석 후 사용자 제목·태그 유지, AI 결과는 별도로 표시', async ({ page, request }) => {
   const st = await (await request.get('/api/v1/ai/status')).json()
@@ -37,7 +37,7 @@ test('재분석 후 사용자 제목·태그 유지, AI 결과는 별도로 표�
   await modal.getByRole('button', { name: '보내기' }).click()
 
   await expect
-    .poll(async () => (await (await request.get(`/api/v1/items/${id}`)).json()).ai_state, { timeout: 180_000, intervals: [3000] })
+    .poll(async () => (await (await request.get(`/api/v1/items/${id}`)).json()).ai_state, { timeout: 420_000, intervals: [3000] }) // 일시 응답 없음이면 5분 뒤 재시도한다
     .toBe('AI_READY')
   const item = await (await request.get(`/api/v1/items/${id}`)).json()
   expect(item.display_title).toBe(`내 제목 ${tag}`)

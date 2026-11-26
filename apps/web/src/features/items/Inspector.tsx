@@ -1,5 +1,8 @@
 import { useEffect, useState, type ReactNode } from 'react'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { api, ApiError } from '../../api/client'
 import { formatBytes, formatDate } from '../../components/common'
+import { Modal } from '../../components/Modal'
 import { AiAnalysis } from '../ai/AiAnalysis'
 import { useAiActions } from '../ai/api'
 import type { ItemContent } from '../viewer/content'
@@ -175,6 +178,8 @@ export function describeEntry(e: HistoryEntry, itemKind: string): { title: strin
       return { title: e.after ? 'ChatGPT 전송을 허용함' : 'ChatGPT 전송 허용을 취소함' }
     case 'annotation':
       return { title: '메모를 수정함', detail: `이전: ${show(e.before)}\n새 값: ${show(e.after)}` }
+    case 'deleted':
+      return { title: e.after ? '삭제함으로 옮김 (PC 원본은 그대로)' : '삭제함에서 되돌림' }
     default:
       return { title: `${e.field} 변경`, detail: `이전: ${show(e.before)}\n새 값: ${show(e.after)}` }
   }
@@ -182,11 +187,75 @@ export function describeEntry(e: HistoryEntry, itemKind: string): { title: strin
 
 const ACTOR: Record<string, string> = { user: '사용자', system: '시스템', ai: 'AI' }
 
+type Version = { id: string; version_no: number; created_by: string; created_at: string; size_bytes: number; current: boolean }
+
+// 이전 버전 복원 (FR-EDT-004): 옛 버전으로 새 버전을 만든다. 지금 버전도 이력에 그대로 남는다
+function Versions({ item }: { item: ItemRow }) {
+  const qc = useQueryClient()
+  const { data } = useQuery({ queryKey: ['versions', item.id], queryFn: () => api<{ versions: Version[] }>(`/items/${item.id}/versions`) })
+  const [confirm, setConfirm] = useState<Version | null>(null)
+  const [message, setMessage] = useState('')
+  const versions = data?.versions ?? []
+  if (versions.length < 2) return null
+  const restore = async (v: Version) => {
+    setConfirm(null)
+    try {
+      const r = await api<{ version_no: number }>(`/items/${item.id}/versions/${v.id}/restore`, { method: 'POST' })
+      setMessage(`버전 ${v.version_no}을(를) 버전 ${r.version_no}로 복원했습니다. 다시 읽는 중입니다.`)
+      for (const k of [['versions', item.id], ['item-history', item.id], ['item', item.id], ['item-content', item.id]]) void qc.invalidateQueries({ queryKey: k })
+    } catch (e) {
+      setMessage(e instanceof ApiError ? e.message : '복원하지 못했습니다.')
+    }
+  }
+  return (
+    <>
+      <h2 className="section-title" style={{ marginTop: 16 }}>
+        버전
+      </h2>
+      <div className="field-list" aria-label="버전 목록">
+        {versions.map((v) => (
+          <div className="field-label" key={v.id}>
+            <span>
+              버전 {v.version_no} · {formatDate(v.created_at)} · {formatBytes(v.size_bytes)}
+            </span>
+            {v.current ? (
+              <span className="state">지금 버전</span>
+            ) : (
+              <button className="text-link" onClick={() => setConfirm(v)}>
+                이 버전으로 복원
+              </button>
+            )}
+          </div>
+        ))}
+      </div>
+      {message && (
+        <p className="section-sub" role="status">
+          {message}
+        </p>
+      )}
+      {confirm && (
+        <Modal title="이전 버전 복원" onClose={() => setConfirm(null)}>
+          <p>버전 {confirm.version_no}의 내용으로 새 버전을 만듭니다. 지금 버전은 지우지 않고 이력에 남깁니다.</p>
+          <div className="modal-actions">
+            <button className="ghost-btn" onClick={() => setConfirm(null)}>
+              취소
+            </button>
+            <button className="primary-btn" onClick={() => void restore(confirm)}>
+              복원
+            </button>
+          </div>
+        </Modal>
+      )}
+    </>
+  )
+}
+
 function HistoryTab({ item }: { item: ItemRow }) {
   const { data } = useHistory(item.id)
   const entries = data?.entries ?? []
   return (
     <>
+      <Versions item={item} />
       <h2 className="section-title">변경 이력</h2>
       <div className="field-list history-list">
         {entries.map((e) => {

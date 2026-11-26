@@ -109,6 +109,21 @@ export function useFileActions() {
     [setProgress, finish, toast],
   )
 
+  // 붙여넣은 파일(스크린샷 등) 접수 (FR-ING-003). 클립보드 이미지는 이름이 같은 경우가 많아 시각을 붙인다
+  const addFiles = useCallback(
+    async (files: File[]) => {
+      const stamp = new Date().toISOString().replace(/[-:]/g, '').slice(0, 15)
+      const named = files.map((f, i) => {
+        const ext = f.name.includes('.') ? f.name.slice(f.name.lastIndexOf('.')) : f.type === 'image/png' ? '.png' : ''
+        const base = !f.name || /^image\.(png|jpe?g|gif|webp)$/i.test(f.name) ? `붙여넣은 이미지 ${stamp}${files.length > 1 ? `-${i + 1}` : ''}${ext}` : f.name
+        return new File([f], base, { type: f.type, lastModified: Date.now() })
+      })
+      const r = fromFileList(named)
+      await run(r.files, '붙여넣은 자료', null, r.truncated)
+    },
+    [run],
+  )
+
   const pickFiles = useCallback(async () => {
     const list = await pickWithInput(false)
     if (!list?.length) return
@@ -173,5 +188,5 @@ export function useFileActions() {
     [run, toast],
   )
 
-  return { pickFiles, connectFolder, dropFiles, rescan }
+  return { pickFiles, connectFolder, dropFiles, rescan, addFiles }
 }
