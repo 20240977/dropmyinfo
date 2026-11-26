@@ -176,7 +176,7 @@ while ((Get-Date) -lt $deadline) {
 }
 if (-not $ready) { Write-Host '서비스가 제시간에 준비되지 않았습니다. docker compose logs 로 확인하세요.' -ForegroundColor Red; exit 1 }
 # 9. 호스트 에이전트 (PC 실측값). 없거나 멈춰도 앱은 그대로 동작한다
-if ($UnregisterAgent) { Unregister-DmiHostAgent; Write-Host '에이전트 자동 실행 등록을 지웠습니다.' }
+if ($UnregisterAgent) { Unregister-DmiHostAgent -Root $root; Write-Host '에이전트 자동 실행 등록을 지웠습니다.' }
 if ($RegisterAgent) {
     $exe = Register-DmiHostAgent -Root $root -Repo $repo
     Write-Host "로그온할 때 에이전트가 자동으로 시작되도록 등록했습니다: $exe" -ForegroundColor Green

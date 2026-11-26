@@ -46,7 +46,7 @@ function Start-DmiHostAgent {
     <# 호스트 에이전트를 창 없이 띄운다. 이미 응답하면 그대로 둔다. 실행 파일이 없으면 건너뛴다(PC 실측 없이 동작). #>
     param([Parameter(Mandatory)][string]$Root, [Parameter(Mandatory)][string]$Repo)
     $token = Join-Path $Root 'config\agent-token'
-    $exe = @((Join-Path $env:LOCALAPPDATA 'DropMyInfo\dmi-host-agent.exe'), (Join-Path $Repo 'services\host-agent\dist\dmi-host-agent.exe'), (Join-Path $Repo 'dmi-host-agent.exe')) | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
+    $exe = @((Join-Path $Root 'agent\dmi-host-agent.exe'), (Join-Path $Repo 'services\host-agent\dist\dmi-host-agent.exe'), (Join-Path $Repo 'dmi-host-agent.exe')) | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
     if (-not $exe) { return 'missing' }
     try {
         $h = @{ Authorization = 'Bearer ' + (Get-Content -LiteralPath $token -Raw).Trim() }
@@ -86,11 +86,12 @@ $script:AgentTaskName = 'DropMyInfo 호스트 에이전트'
 
 function Register-DmiHostAgent {
     <# 로그온할 때 에이전트를 지금 사용자 권한으로 창 없이 시작하는 작업을 등록한다(관리자 권한 불필요).
-       실행 파일은 저장소 밖 %LOCALAPPDATA%\DropMyInfo\로 복사해 쓴다(저장소를 지워도 동작, 업데이트는 다시 등록). #>
+       실행 파일은 데이터 루트 agent\ 폴더로 복사해 쓴다(저장소를 지워도 동작, 업데이트는 다시 등록).
+       %LOCALAPPDATA%는 일부 앱의 명령 실행 환경에서 가상화되어 작업 스케줄러가 파일을 못 찾은 적이 있어 쓰지 않는다. #>
     param([Parameter(Mandatory)][string]$Root, [Parameter(Mandatory)][string]$Repo)
     $src = Join-Path $Repo 'services\host-agent\dist\dmi-host-agent.exe'
     if (-not (Test-Path -LiteralPath $src)) { throw "에이전트 실행 파일이 없습니다: $src" }
-    $dir = Join-Path $env:LOCALAPPDATA 'DropMyInfo'
+    $dir = Join-Path $Root 'agent'
     New-Item -ItemType Directory -Force $dir | Out-Null
     Get-Process -Name 'dmi-host-agent' -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
     $exe = Join-Path $dir 'dmi-host-agent.exe'
@@ -106,10 +107,11 @@ function Register-DmiHostAgent {
 }
 
 function Unregister-DmiHostAgent {
-    <# 자동 실행 등록을 지우고 에이전트를 멈춘다. 복사한 실행 파일도 지운다. 데이터는 건드리지 않는다. #>
+    <# 자동 실행 등록을 지우고 에이전트를 멈춘다. 복사한 실행 파일도 지운다. 자료는 건드리지 않는다. #>
+    param([string]$Root)
     Unregister-ScheduledTask -TaskName $script:AgentTaskName -Confirm:$false -ErrorAction SilentlyContinue
     Get-Process -Name 'dmi-host-agent' -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
-    Remove-Item -LiteralPath (Join-Path $env:LOCALAPPDATA 'DropMyInfo\dmi-host-agent.exe') -Force -ErrorAction SilentlyContinue
+    if ($Root) { Remove-Item -LiteralPath (Join-Path $Root 'agent\dmi-host-agent.exe') -Force -ErrorAction SilentlyContinue }
 }
 
 Export-ModuleMember -Function Initialize-DmiDataRoot, Read-DmiEnvFile, Write-DmiEnvFile, ConvertTo-DmiComposePath, Start-DmiHostAgent, Register-DmiHostAgent, Unregister-DmiHostAgent
