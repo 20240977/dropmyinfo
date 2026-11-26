@@ -105,6 +105,11 @@ class PgSearchIndex:
         return len(chunks)
 
 
+# 아주 큰 문서는 앞 2,000개 청크만 의미 검색용으로 임베딩한다(약 300만 자). 키워드·파일명 검색은 전체를 덮는다.
+# CPU 임베딩은 초당 약 6청크라 수만 청크 문서 하나가 몇 시간 동안 다른 자료의 의미 검색 준비를 막지 않게 한다.
+MAX_EMBED_CHUNKS_PER_ITEM = 2000
+
+
 class PgEmbeddingStore:
     """worker용: 현재 청크 중 이 모델 버전 임베딩이 없는 것만 돌려주고 저장한다 (멱등·이어하기)."""
 
@@ -116,13 +121,20 @@ class PgEmbeddingStore:
             rows = conn.execute(
                 text(
                     """
-                    SELECT c.id, c.heading_path, c.text, i.display_title FROM chunks c JOIN items i ON i.id = c.item_id
-                    WHERE c.version_id = :v AND c.is_current AND NOT EXISTS (
-                      SELECT 1 FROM chunk_embeddings e WHERE e.chunk_id = c.id AND e.model_version = :m)
-                    ORDER BY c.ordinal
+                    SELECT * FROM (
+                      SELECT DISTINCT ON (md5(c.text)) c.id, c.ordinal, c.heading_path, c.text, i.display_title
+                      FROM chunks c JOIN items i ON i.id = c.item_id
+                      WHERE c.version_id = :v AND c.is_current AND c.ordinal < :cap
+                      ORDER BY md5(c.text), c.ordinal
+                    ) u
+                    WHERE NOT EXISTS (
+                      -- 같은 버전에서 본문이 같은 청크가 이미 임베딩되었으면 건너뛴다 (중복 벡터는 HNSW 탐색을 망가뜨린다)
+                      SELECT 1 FROM chunk_embeddings e JOIN chunks d ON d.id = e.chunk_id
+                      WHERE d.version_id = :v AND e.model_version = :m AND md5(d.text) = md5(u.text))
+                    ORDER BY u.ordinal
                     """
                 ),
-                {"v": version_id, "m": model_version},
+                {"v": version_id, "m": model_version, "cap": MAX_EMBED_CHUNKS_PER_ITEM},
             )
             return [
                 (r.id, Chunk([], {}, r.heading_path, r.text).embedding_input(r.display_title)) for r in rows

@@ -75,3 +75,43 @@ def search_field_values(title: str, filename: str, path: str, tags: list[str], n
         "tok_b": token_string(f"{filename} {path}"),
         "tok_c": token_string(" ".join(tags) + " " + notes),
     }
+
+
+# ── 자연어 질문의 내용어 (키워드 AND 단계용) ──────────────────────
+# "과제에서 무엇을 구현해야 해?" → ["과제", "구현"]: 조사·어미·의문사를 빼야 AND 검색이 자연스러운 질문에도 맞는다
+_JOSA = sorted(
+    ["에서는", "에서", "에게", "으로", "부터", "까지", "처럼", "보다", "하고", "이랑", "이나", "랑", "로", "을", "를",
+     "이", "가", "은", "는", "의", "도", "만", "와", "과", "에", "께"],
+    key=len,
+    reverse=True,
+)  # fmt: skip
+_ENDINGS = sorted(
+    ["해야해", "해야", "했던", "했어", "하는", "할까", "인가요", "인가", "이야", "나요", "해요", "했나", "해줘", "줘", "해", "야", "요"],
+    key=len,
+    reverse=True,
+)  # fmt: skip
+_STOP = frozenset(
+    {"무엇", "뭐", "뭘", "무슨", "언제", "어디", "어디서", "어떻게", "왜", "누구", "얼마", "얼마나", "있어", "있나",
+     "알려", "알려줘", "해", "했던", "하는", "할", "대해", "대한", "관련", "것", "거", "좀", "그", "이", "저",
+     "안", "때", "수", "등", "잘", "봐", "돼"}
+)  # fmt: skip
+
+
+def _strip(word: str, suffixes: list[str]) -> str:
+    for suf in suffixes:
+        if word.endswith(suf) and len(word) - len(suf) >= 2:
+            return word[: -len(suf)]
+    return word
+
+
+def content_words(query: str) -> list[str]:
+    out: list[str] = []
+    for raw in normalize(query).split(" "):
+        w = re.sub(r"[^0-9a-z가-힣]", "", raw)
+        if not w or w in _STOP:
+            continue
+        if _HAS_HANGUL.search(w):
+            w = _strip(_strip(w, _ENDINGS), _JOSA)
+        if w and w not in _STOP:
+            out.append(w)
+    return out

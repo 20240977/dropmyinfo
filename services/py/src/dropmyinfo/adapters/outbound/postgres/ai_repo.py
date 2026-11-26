@@ -221,3 +221,59 @@ class PgAnalysisQueries:
                 "created_at": first.created_at.isoformat(),
             }
         }
+
+
+class PgAnswerRepository:
+    """질문 답변 기록 (answers): 근거 청크를 생성 전에 저장한다 (FR-RAG-002)."""
+
+    def __init__(self, engine: AsyncEngine) -> None:
+        self._engine = engine
+
+    async def chunk_texts(self, chunk_ids: list[str]) -> dict[str, str]:
+        if not chunk_ids:
+            return {}
+        async with self._engine.connect() as conn:
+            rows = await conn.execute(
+                text("SELECT id, text FROM chunks WHERE id = ANY(CAST(:ids AS uuid[])) AND is_current"),
+                {"ids": chunk_ids},
+            )
+            return {str(r.id): r.text for r in rows}
+
+    async def create(
+        self, query_hash: str, scope: dict[str, Any], state: str, evidence: list[UUID], now: datetime
+    ) -> UUID:
+        answer_id = uuid4()
+        async with self._engine.begin() as conn:
+            await conn.execute(
+                text(
+                    "INSERT INTO answers (id, query_hash, scope, state, evidence_chunk_ids, created_at) "
+                    "VALUES (:id, :h, CAST(:s AS jsonb), :st, :ev, :now)"
+                ),
+                {
+                    "id": answer_id,
+                    "h": query_hash,
+                    "s": json.dumps(scope, ensure_ascii=False, default=str),
+                    "st": state,
+                    "ev": evidence,
+                    "now": now,
+                },
+            )
+        return answer_id
+
+    async def complete(
+        self, answer_id: UUID, state: str, markdown: str | None, citations: dict[str, Any], model: str | None
+    ) -> None:
+        async with self._engine.begin() as conn:
+            await conn.execute(
+                text(
+                    "UPDATE answers SET state = :st, answer_markdown = :md, citations = CAST(:c AS jsonb), "
+                    "model_display_name = :m WHERE id = :id"
+                ),
+                {
+                    "st": state,
+                    "md": markdown,
+                    "c": json.dumps(citations, ensure_ascii=False),
+                    "m": model,
+                    "id": answer_id,
+                },
+            )

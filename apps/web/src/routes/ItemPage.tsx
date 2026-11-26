@@ -97,6 +97,9 @@ export function ItemPage() {
           </p>
         </div>
         <div className="head-actions">
+          <Link className="text-link" to={`/search?mode=answer&item=${item.id}`}>
+            이 자료에 질문
+          </Link>
           {item.item_kind !== 'note' && (
             <Link className="text-link" to={`/search?q=${encodeURIComponent(item.original_name.replace(/\.[^.]+$/, ''))}`}>
               이 파일명으로 검색

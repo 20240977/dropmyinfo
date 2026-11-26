@@ -4,6 +4,7 @@ import { useOverview } from '../api/queries'
 import { EmptyState, PageHead, formatDate } from '../components/common'
 import { useFileActions } from '../features/ingest/fileActions'
 import { Domain, StateBadge } from '../features/items/parts'
+import { AskPanel } from '../features/ai/AskPanel'
 import { CLUSTER_OPTIONS, useSearch, type SearchItem } from '../features/search/api'
 import { useSearchStore } from '../features/search/store'
 import { Highlight } from '../features/viewer/Highlight'
@@ -193,7 +194,18 @@ export function SearchPage() {
   )
 
   let body
-  if (mode === 'answer') body = <EmptyState title="답변 근거가 없습니다" message="실제 자료를 연결하고 검색 결과를 확보한 뒤 질문하세요." onAction={onAction} />
+  const itemScope = params.get('item')
+  const askScope = itemScope
+    ? { scope: 'item', item_ids: [itemScope] }
+    : clusters.length
+      ? { scope: 'filter', cluster: clusters }
+      : { scope: 'all' }
+  if (mode === 'answer')
+    body = overview.item_count ? (
+      <AskPanel q={q} scope={askScope} onShowResults={() => update({ mode: null })} />
+    ) : (
+      <EmptyState title="답변 근거가 없습니다" message="실제 자료를 연결하고 검색 결과를 확보한 뒤 질문하세요." onAction={onAction} />
+    )
   else if (!overview.item_count) body = <EmptyState title="검색할 실제 자료가 없습니다" message="먼저 PC의 로컬 폴더를 연결하거나 파일을 선택하세요." onAction={onAction} />
   else if (!q)
     body = <EmptyState title="검색어 또는 명령을 입력하세요" message="연결된 실제 파일의 이름, 경로와 읽을 수 있는 텍스트 내용만 검색합니다." action="pick-files" onAction={onAction} />

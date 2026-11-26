@@ -5,10 +5,13 @@
 
 from __future__ import annotations
 
-from typing import Any
+import json
+from collections.abc import AsyncIterator
+from typing import Any, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Request
+from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
 from dropmyinfo.adapters.inbound.http.errors import ApiError
@@ -130,3 +133,59 @@ async def item_analyze(request: Request, item_id: UUID, body: AnalyzeIn) -> dict
 async def item_analysis(request: Request, item_id: UUID) -> dict[str, Any]:
     result: dict[str, Any] = await request.app.state.ctx.service("analysis").latest(item_id)
     return result
+
+
+# --- 근거 기반 질문 답변 (Phase 29) ---
+
+
+class AskIn(BaseModel):
+    question: str = Field(min_length=1, max_length=1000)
+    scope: Literal["all", "filter", "source", "item"] = "all"
+    cluster: list[str] = Field(default_factory=list, max_length=5)
+    source_id: UUID | None = None
+    item_ids: list[UUID] = Field(default_factory=list, max_length=50)
+    confirmed: bool = False
+
+    def scope_dict(self) -> dict[str, Any]:
+        return {
+            "type": self.scope,
+            "cluster": self.cluster,
+            "source_id": str(self.source_id) if self.source_id else None,
+            "item_ids": [str(i) for i in self.item_ids],
+        }
+
+
+@router.post("/ask/prepare")
+async def ask_prepare(request: Request, body: AskIn) -> dict[str, Any]:
+    """질문 전 근거 확정과 전송 범위 미리보기. 생성 요청은 하지 않는다."""
+    ctx = request.app.state.ctx
+    prep = await _ai(ctx.service("answers").prepare(body.question, body.scope_dict()))
+    return {
+        "evidence": prep.evidence,
+        "item_ids": [str(i) for i in prep.item_ids],
+        "chunk_ids": [str(c) for c in prep.chunk_ids],
+        "no_evidence": prep.no_evidence,
+    }
+
+
+@router.post("/ask")
+async def ask(request: Request, body: AskIn) -> StreamingResponse:
+    """SSE: answer.started → answer.delta… → answer.completed (또는 answer.no_evidence·answer.error)."""
+    ctx = request.app.state.ctx
+    stream = ctx.service("answers").ask(body.question, body.scope_dict(), body.confirmed)
+    try:
+        first = await stream.__anext__()  # 시작 전 오류(동의·민감·미연결)는 HTTP 오류로
+    except AiError as exc:
+        raise ApiError(exc.status, exc.code, exc.message, exc.retryable) from exc
+
+    async def gen() -> AsyncIterator[bytes]:
+        name, data = first
+        yield f"event: {name}\ndata: {json.dumps(data, ensure_ascii=False)}\n\n".encode()
+        async for name, data in stream:
+            yield f"event: {name}\ndata: {json.dumps(data, ensure_ascii=False)}\n\n".encode()
+
+    return StreamingResponse(
+        gen(),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"},
+    )

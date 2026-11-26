@@ -26,6 +26,11 @@ MAX_CHARS = 4000
 
 app = FastAPI(title="DropMyInfo embedding", docs_url=None, redoc_url=None)
 _lock = threading.Lock()
+# 질문(query) 임베딩을 먼저 처리한다: 문서(passage)는 작은 묶음으로 나눠 계산하고, 묶음 사이에 질문이 기다리면 양보한다
+_infer = threading.Lock()
+_cv = threading.Condition()
+_pending_queries = 0
+PASSAGE_SLICE = 8
 _model = None
 _version: str | None = None
 
@@ -65,10 +70,32 @@ def health() -> dict[str, object]:
 
 @app.post("/embed")
 def embed(body: EmbedIn) -> dict[str, object]:
+    global _pending_queries
     model = load()
     prefix = f"{body.kind}: "
     texts = [t[:MAX_CHARS] if t.startswith(("passage: ", "query: ")) else prefix + t[:MAX_CHARS] for t in body.texts]
-    vectors = model.encode(texts, batch_size=min(32, len(texts)), normalize_embeddings=True, convert_to_numpy=True)
+    if body.kind == "query":
+        with _cv:
+            _pending_queries += 1
+        try:
+            with _infer:
+                vectors = model.encode(texts, batch_size=len(texts), normalize_embeddings=True, convert_to_numpy=True)
+        finally:
+            with _cv:
+                _pending_queries -= 1
+                _cv.notify_all()
+    else:
+        import numpy as np
+
+        parts = []
+        for i in range(0, len(texts), PASSAGE_SLICE):
+            with _cv:
+                _cv.wait_for(lambda: _pending_queries == 0, timeout=30)
+            with _infer:
+                parts.append(
+                    model.encode(texts[i : i + PASSAGE_SLICE], batch_size=PASSAGE_SLICE, normalize_embeddings=True, convert_to_numpy=True)
+                )
+        vectors = np.vstack(parts)
     return {
         "model_version": _version,
         "dim": int(vectors.shape[1]),
