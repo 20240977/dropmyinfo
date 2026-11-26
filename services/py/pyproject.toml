@@ -25,6 +25,8 @@ dependencies = [
   "pillow>=11.0",
   "openpyxl>=3.1",
   "python-pptx>=1.0",
+  "trafilatura==2.0.0",
+  "yt-dlp==2026.10.26",
 ]
 
 [project.scripts]
@@ -107,7 +109,7 @@ forbidden_modules = ["fastapi", "sqlalchemy", "redis", "dramatiq", "httpx", "asy
 
 [[tool.mypy.overrides]]
 # 타입 정보가 없는 외부 라이브러리 경계
-module = ["dramatiq", "dramatiq.*", "pypdfium2", "pypdfium2.*", "puremagic", "reportlab.*", "docx.*", "markdown_it.*", "openpyxl", "openpyxl.*", "pptx", "pptx.*"]
+module = ["dramatiq", "dramatiq.*", "pypdfium2", "pypdfium2.*", "puremagic", "reportlab.*", "docx.*", "markdown_it.*", "openpyxl", "openpyxl.*", "pptx", "pptx.*", "yt_dlp", "yt_dlp.*", "trafilatura", "trafilatura.*"]
 ignore_missing_imports = true
 
 [[tool.mypy.overrides]]

@@ -26,8 +26,8 @@ class MemoryContent:
         self.saved: dict[str, Any] = {}
 
     def replace_blocks(self, item_id: UUID, version_id: UUID, pv: str, blocks: list[Block], summary: str,
-                       sensitive: bool, now: datetime) -> list[UUID]:  # fmt: skip
-        self.saved = {"blocks": blocks, "summary": summary, "sensitive": sensitive}
+                       sensitive: bool, now: datetime, title: str | None = None) -> list[UUID]:  # fmt: skip
+        self.saved = {"blocks": blocks, "summary": summary, "sensitive": sensitive, "title": title}
         return [uuid4() for _ in blocks]
 
 

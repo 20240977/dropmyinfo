@@ -225,40 +225,60 @@ const escapeHtml = (s: string) =>
 
 // 웹 자료: 원문 HTML을 그대로 넣지 않고, 추출한 텍스트만 이스케이프해 스크립트가 막힌 sandbox iframe에 표시한다.
 export function webSrcDoc(blocks: ContentBlock[]): string {
-  const body = blocks.map((b) => `<p>${escapeHtml(b.text)}</p>`).join('')
+  // 자막 구간(media_time)은 시각을 앞에 붙인다
+  const body = blocks
+    .map((b) => (b.location.type === 'media_time' ? `<p><b>${escapeHtml(b.label)}</b> ${escapeHtml(b.text)}</p>` : `<p>${escapeHtml(b.text)}</p>`))
+    .join('')
   return (
     `<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'">` +
     `<style>body{font:14px/1.8 system-ui,sans-serif;color:#253148;margin:24px;}p{margin:0 0 12px}</style>${body}`
   )
 }
 
+const WEB_FIELDS: Array<[string, string]> = [
+  ['author', '작성자'],
+  ['published', '게시일'],
+  ['fetched_at', '수집일'],
+]
+
 export function WebViewer({ item, content }: { item: ItemRow; content: ItemContent }) {
   const url = item.original_name
   const safe = /^https?:\/\//i.test(url)
+  const meta = new Map(
+    content.blocks
+      .filter((b) => b.type === 'metadata' && b.extra && 'value' in (b.extra as object))
+      .map((b) => [String(b.location.field), String((b.extra as { value: unknown }).value)]),
+  )
+  const body = content.blocks.filter((b) => b.type !== 'metadata' || b.location.field === 'description')
+  const isVideo = body.some((b) => b.location.type === 'media_time')
   return (
     <>
-      <Toolbar title="웹 안전 읽기" meta="스크립트·외부 요청 차단" />
+      <Toolbar title={isVideo ? '영상 정보·자막' : '웹 안전 읽기'} meta="스크립트·외부 요청 차단" />
       <div className="viewer-body single">
         <div className="document-stage">
           <article className="document-page">
-            <h2>{item.display_title}</h2>
+            <h2>{meta.get('title') ?? item.display_title}</h2>
             <p style={{ color: '#7a8496', wordBreak: 'break-all' }}>{url}</p>
+            {meta.size > 0 && (
+              <dl className="meta-list" aria-label="원본 정보">
+                {WEB_FIELDS.filter(([k]) => meta.has(k)).map(([k, label]) => (
+                  <div key={k} style={{ display: 'contents' }}>
+                    <dt>{label}</dt>
+                    <dd>{meta.get(k)}</dd>
+                  </div>
+                ))}
+              </dl>
+            )}
             {safe && (
               <a className="soft-btn" href={url} target="_blank" rel="noopener noreferrer">
                 새 창에서 원본 열기
               </a>
             )}
-            {content.blocks.length ? (
-              <iframe
-                className="web-frame"
-                title="웹 본문"
-                sandbox=""
-                referrerPolicy="no-referrer"
-                srcDoc={webSrcDoc(content.blocks)}
-              />
+            {body.length ? (
+              <iframe className="web-frame" title={isVideo ? '자막' : '웹 본문'} sandbox="" referrerPolicy="no-referrer" srcDoc={webSrcDoc(body)} />
             ) : (
               <div className="setup-note" style={{ marginTop: 16 }}>
-                URL만 저장되어 있습니다. 웹 본문은 가져오지 않았습니다.
+                {content.blocks.length ? '본문을 찾지 못해 제목·주소로만 검색됩니다.' : '아직 웹 본문을 가져오지 않았습니다. 주소만 보관되어 있습니다.'}
               </div>
             )}
           </article>

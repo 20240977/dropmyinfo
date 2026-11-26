@@ -1,5 +1,5 @@
 // AC-01: PDF·DOCX·XLSX·PPTX·PNG·TXT·URL을 한 번에 넣으면 원본이 모두 로컬에 저장되고
-// 각각 처리 상태가 표시되며 지원 자료는 검색 가능 상태가 된다. (URL은 주소만 저장하고 웹 본문은 가져오지 않는다)
+// 각각 처리 상태가 표시되며 지원 자료는 검색 가능 상태가 된다. URL은 SSRF 검사를 거쳐 본문을 가져온다 (Phase 23)
 import { expect, test } from '@playwright/test'
 import { appendFileSync, copyFileSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -53,7 +53,7 @@ test('혼합 자료 일괄 수집 후 모두 처리 상태가 보이고 검색 �
   await expect(page).toHaveURL(/\/inbox$/)
 
   // URL도 같은 흐름에서 입력
-  const url = `https://example.com/${tag}`
+  const url = `https://example.com/?dmi=${tag}` // 공개 예시 페이지 (질의 문자열로 매번 새 URL)
   await page.getByRole('button', { name: 'URL 추가' }).click()
   await page.getByLabel('URL').fill(url)
   await page.getByRole('button', { name: '저장하고 분석' }).click()
@@ -86,9 +86,9 @@ test('혼합 자료 일괄 수집 후 모두 처리 상태가 보이고 검색 �
   const orig = await request.get(`/api/v1/items/${txtItem.id}/original`)
   expect(await orig.text()).toBe(`혼합 수집 확인 ${tag}\n두 번째 줄`)
 
-  // URL은 주소만 저장하고 웹 본문은 가져오지 않는다
+  // URL은 공개 페이지 본문과 제목을 가져와 검색된다
   const urlItem = list.items.find((i: { original_name: string }) => i.original_name === url)
   const c = await (await request.get(`/api/v1/items/${urlItem.id}/content`)).json()
   expect(c.viewer).toBe('web')
-  expect(c.blocks.map((b: { text: string }) => b.text).join('')).not.toContain('Example Domain')
+  expect(c.blocks.map((b: { text: string }) => b.text).join(' ')).toContain('Example Domain')
 })

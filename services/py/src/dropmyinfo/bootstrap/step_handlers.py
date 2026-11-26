@@ -11,10 +11,12 @@ from dropmyinfo.adapters.inbound.http.context import utc_now
 from dropmyinfo.adapters.inbound.http.secrets import read_internal_token
 from dropmyinfo.adapters.inbound.worker.steps import (
     EmbedStep,
+    ExtractRouter,
     ExtractStep,
     IndexTextStep,
     NormalizeStep,
     OcrStep,
+    UrlExtractStep,
 )
 from dropmyinfo.adapters.outbound.blobstore.filesystem import FileSystemBlobStore
 from dropmyinfo.adapters.outbound.embedding.client import HttpEmbeddingProvider
@@ -32,16 +34,19 @@ def build_handlers(settings: Settings, engine: Engine) -> Mapping[str, StepHandl
     blobs = FileSystemBlobStore(settings.data_dir)
     normalized = settings.data_dir / "normalized"
     return {
-        "extract": ExtractStep(
-            default_registry(),
-            blobs,
-            normalized,
-            settings.data_dir / "previews",
-            IsolatedRunner(workers=settings.worker_concurrency, timeout_s=120.0),
-            SecretFetcher(
-                os.environ.get("DMI_API_INTERNAL_URL", "http://api:8000"),
-                read_internal_token(settings.config_dir),
+        "extract": ExtractRouter(
+            ExtractStep(
+                default_registry(),
+                blobs,
+                normalized,
+                settings.data_dir / "previews",
+                IsolatedRunner(workers=settings.worker_concurrency, timeout_s=120.0),
+                SecretFetcher(
+                    os.environ.get("DMI_API_INTERNAL_URL", "http://api:8000"),
+                    read_internal_token(settings.config_dir),
+                ),
             ),
+            UrlExtractStep(blobs, normalized),
         ),
         "ocr": OcrStep(
             OcrClient(os.environ.get("DMI_OCR_URL", "http://ocr:8100"), timeout_s=settings.ocr_timeout_s),

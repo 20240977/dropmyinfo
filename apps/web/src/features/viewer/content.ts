@@ -15,6 +15,9 @@ export type BlockLocation = {
   end?: number
   index?: number
   heading_path?: string[]
+  field?: string
+  start_s?: number
+  end_s?: number
 }
 
 export type ContentBlock = {

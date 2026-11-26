@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import contextlib
+import tempfile
+import time
 from collections.abc import Callable
 from datetime import datetime
 from pathlib import Path
-from typing import Protocol
+from typing import Any, Protocol
 from uuid import UUID
 
 from dropmyinfo.adapters.outbound.extractors.base import (
@@ -17,10 +19,12 @@ from dropmyinfo.adapters.outbound.extractors.base import (
 )
 from dropmyinfo.adapters.outbound.extractors.image import make_thumbnail
 from dropmyinfo.adapters.outbound.extractors.isolation import IsolatedRunner
-from dropmyinfo.adapters.outbound.extractors.pdf import render_pdf_page
+from dropmyinfo.adapters.outbound.extractors.pdf import PdfExtractor, render_pdf_page
 from dropmyinfo.adapters.outbound.extractors.safety import UnsafeFile, check_file
 from dropmyinfo.adapters.outbound.ocr.client import OcrClient, OcrUnavailable
 from dropmyinfo.adapters.outbound.secrets_client import SecretFetcher
+from dropmyinfo.adapters.outbound.web.content import html_document, youtube_document, youtube_id, youtube_info
+from dropmyinfo.adapters.outbound.web.fetcher import FetchFailed, FetchResult, UrlBlocked, fetch
 from dropmyinfo.application.ports.blob_store import BlobStore
 from dropmyinfo.application.ports.embedding import (
     EmbeddingModelMissing,
@@ -238,6 +242,7 @@ class ContentStore(Protocol):
         summary: str,
         sensitive: bool,
         now: datetime,
+        title: str | None = None,
     ) -> list[UUID]: ...
 
 
@@ -287,8 +292,10 @@ class NormalizeStep:
             )
             summary = EMPTY_SUMMARY[kind]
         sensitive = is_sensitive(full)
+        # URL은 저장 시 도메인을 제목으로 쓰다가 페이지 제목을 알게 되면 바꾼다 (사용자 제목이 있으면 그것이 우선)
+        title = (extracted.title_hint or None) if extracted and job.item_kind == "url" else None
         self._content.replace_blocks(
-            job.item_id, job.version_id, self.version, blocks, summary, sensitive, self._clock()
+            job.item_id, job.version_id, self.version, blocks, summary, sensitive, self._clock(), title=title
         )
         warnings = tuple((extracted.warnings if extracted else ()) + (ocr.warnings if ocr else ()))
         return StepResult(
@@ -382,3 +389,109 @@ class EmbedStep:
         if not pending:
             return StepResult(Outcome.SKIP)
         return StepResult(Outcome.OK, {"embedded": done, "model_version": model})
+
+
+class UrlExtractStep:
+    """사용자가 저장한 URL을 SSRF 검사를 거쳐 가져와 본문·메타데이터를 추출한다 (구현설계서 7.7).
+
+    가져온 원문(HTML 등)은 스냅샷으로 원본 저장소에 보관하고, 사용자가 입력한 URL 원본은 그대로 둔다.
+    """
+
+    version = "url@1"
+
+    def __init__(
+        self,
+        blobs: BlobStore,
+        normalized_dir: Path,
+        fetcher: Callable[[str], FetchResult] = fetch,
+        yt_info: Callable[[str], dict[str, Any]] = youtube_info,
+        clock: Callable[[], float] = time.time,
+    ) -> None:
+        self._blobs = blobs
+        self._normalized = normalized_dir
+        self._fetch = fetcher
+        self._yt_info = yt_info
+        self._clock = clock
+
+    def __call__(self, ctx: StepContext) -> StepResult:
+        job = ctx.job
+        if not job.blob_sha256 or not self._blobs.exists(job.blob_sha256):
+            raise StepError("EXTRACT_CORRUPTED", "저장한 URL을 찾을 수 없습니다.", retryable=False)
+        url = self._blobs.path_of(job.blob_sha256).read_text("utf-8").strip()
+        snapshot: str | None = None
+        try:
+            if youtube_id(url):
+                try:
+                    info = self._yt_info(url)
+                except Exception as exc:
+                    msg = str(exc).lower()
+                    if any(w in msg for w in ("unavailable", "private", "removed", "deleted", "not exist")):
+                        raise StepError(
+                            "URL_FETCH_FAILED",
+                            "삭제되었거나 비공개인 영상입니다. 주소만 보관합니다.",
+                            retryable=False,
+                        ) from exc
+                    raise FetchFailed(str(exc)) from exc
+                doc = youtube_document(url, info, lambda u: self._fetch(u).body, self._clock())
+            else:
+                res = self._fetch(url)
+                snapshot = self._blobs.put([res.body]).sha256
+                doc = self._document(res)
+        except UrlBlocked as exc:
+            raise StepError("URL_BLOCKED_PRIVATE", "이 주소는 수집할 수 없습니다.", retryable=False) from exc
+        except FetchFailed as exc:
+            raise StepError("URL_FETCH_FAILED", "페이지를 가져오지 못했습니다.", retryable=True) from exc
+        if snapshot:
+            doc = NormalizedDocument(
+                blocks=doc.blocks,
+                title_hint=doc.title_hint,
+                metadata={**doc.metadata, "snapshot_sha256": snapshot},
+                needs_ocr_pages=doc.needs_ocr_pages,
+                warnings=doc.warnings,
+            )
+        out = extract_path(self._normalized, job.version_id)
+        save_doc(out, doc)
+        body_blocks = [b for b in doc.blocks if b.block_type != "metadata"]
+        outcome = Outcome.PARTIAL if doc.warnings and doc.blocks else Outcome.OK
+        return StepResult(
+            outcome,
+            {
+                "path": str(out),
+                "blocks": len(doc.blocks),
+                "body_blocks": len(body_blocks),
+                "snapshot": snapshot,
+            },
+            warnings=doc.warnings,
+        )
+
+    def _document(self, res: FetchResult) -> NormalizedDocument:
+        ctype = res.content_type
+        if ctype in ("text/html", "application/xhtml+xml") or (not ctype and res.body.lstrip()[:1] == b"<"):
+            return html_document(res.body, res.url, res.fetched_at)
+        if ctype.startswith("text/"):
+            text = res.body.decode("utf-8", errors="replace")
+            paras = [p.strip() for p in text.split("\n\n") if p.strip()]
+            return NormalizedDocument(
+                blocks=tuple(
+                    Block("paragraph", p, {"type": "web_paragraph", "index": i + 1})
+                    for i, p in enumerate(paras)
+                )
+            )
+        if ctype == "application/pdf":
+            with tempfile.TemporaryDirectory() as tmp:
+                p = Path(tmp) / "page.pdf"
+                p.write_bytes(res.body)
+                return PdfExtractor().extract(Source(path=p, mime=ctype, ext="PDF", filename="page.pdf"))
+        return NormalizedDocument(blocks=(), warnings=("HTML·텍스트·PDF가 아니어서 원본만 저장했습니다.",))
+
+
+class ExtractRouter:
+    """자료 종류에 따라 파일 추출기와 URL 수집기를 고른다."""
+
+    def __init__(self, files: ExtractStep, urls: UrlExtractStep) -> None:
+        self._files = files
+        self._urls = urls
+        self.version = f"{files.version}|{urls.version}"
+
+    def __call__(self, ctx: StepContext) -> StepResult:
+        return self._urls(ctx) if ctx.job.item_kind == "url" else self._files(ctx)

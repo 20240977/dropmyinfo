@@ -24,6 +24,7 @@ class PgContentRepository:
         summary: str,
         sensitive: bool,
         now: datetime,
+        title: str | None = None,
     ) -> list[UUID]:
         """같은 버전의 블록을 통째로 바꾼다 (재처리 멱등). 사용자가 허용한 민감도는 덮어쓰지 않는다."""
         ids = [uuid4() for _ in blocks]
@@ -53,13 +54,13 @@ class PgContentRepository:
             conn.execute(
                 text(
                     """
-                    UPDATE items SET local_summary = :s, updated_at = :now,
+                    UPDATE items SET local_summary = :s, updated_at = :now, system_title = COALESCE(:title, system_title),
                       sensitivity = CASE WHEN sensitivity = 'user_allowed' THEN sensitivity
                                          WHEN :sens THEN 'sensitive' ELSE 'none' END
                     WHERE id = :id
                     """
                 ),
-                {"id": item_id, "s": summary, "sens": sensitive, "now": now},
+                {"id": item_id, "s": summary, "sens": sensitive, "now": now, "title": title},
             )
         return ids
 
