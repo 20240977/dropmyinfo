@@ -46,7 +46,7 @@ function Start-DmiHostAgent {
     <# 호스트 에이전트를 창 없이 띄운다. 이미 응답하면 그대로 둔다. 실행 파일이 없으면 건너뛴다(PC 실측 없이 동작). #>
     param([Parameter(Mandatory)][string]$Root, [Parameter(Mandatory)][string]$Repo)
     $token = Join-Path $Root 'config\agent-token'
-    $exe = @((Join-Path $Repo 'services\host-agent\dist\dmi-host-agent.exe'), (Join-Path $Repo 'dmi-host-agent.exe')) | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
+    $exe = @((Join-Path $env:LOCALAPPDATA 'DropMyInfo\dmi-host-agent.exe'), (Join-Path $Repo 'services\host-agent\dist\dmi-host-agent.exe'), (Join-Path $Repo 'dmi-host-agent.exe')) | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
     if (-not $exe) { return 'missing' }
     try {
         $h = @{ Authorization = 'Bearer ' + (Get-Content -LiteralPath $token -Raw).Trim() }
@@ -55,7 +55,7 @@ function Start-DmiHostAgent {
     } catch { }
     # 다른 데이터 루트의 토큰으로 떠 있는 옛 에이전트는 멈추고 새로 띄운다
     Get-Process -Name 'dmi-host-agent' -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
-    Start-Process -FilePath $exe -ArgumentList @('--token-file', "`"$token`"") -WindowStyle Hidden | Out-Null
+    Start-Process -FilePath $exe -ArgumentList @('--token-file', "`"$token`"", '--data-root', "`"$Root`"") -WindowStyle Hidden | Out-Null
     return 'started'
 }
 
@@ -82,4 +82,34 @@ function ConvertTo-DmiComposePath {
     return ($Path -replace '\\', '/').TrimEnd('/')
 }
 
-Export-ModuleMember -Function Initialize-DmiDataRoot, Read-DmiEnvFile, Write-DmiEnvFile, ConvertTo-DmiComposePath, Start-DmiHostAgent
+$script:AgentTaskName = 'DropMyInfo 호스트 에이전트'
+
+function Register-DmiHostAgent {
+    <# 로그온할 때 에이전트를 지금 사용자 권한으로 창 없이 시작하는 작업을 등록한다(관리자 권한 불필요).
+       실행 파일은 저장소 밖 %LOCALAPPDATA%\DropMyInfo\로 복사해 쓴다(저장소를 지워도 동작, 업데이트는 다시 등록). #>
+    param([Parameter(Mandatory)][string]$Root, [Parameter(Mandatory)][string]$Repo)
+    $src = Join-Path $Repo 'services\host-agent\dist\dmi-host-agent.exe'
+    if (-not (Test-Path -LiteralPath $src)) { throw "에이전트 실행 파일이 없습니다: $src" }
+    $dir = Join-Path $env:LOCALAPPDATA 'DropMyInfo'
+    New-Item -ItemType Directory -Force $dir | Out-Null
+    Get-Process -Name 'dmi-host-agent' -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+    $exe = Join-Path $dir 'dmi-host-agent.exe'
+    Copy-Item -LiteralPath $src -Destination $exe -Force
+    $token = Join-Path $Root 'config\agent-token'
+    $action = New-ScheduledTaskAction -Execute $exe -Argument ("--token-file `"$token`" --data-root `"$Root`"")
+    $trigger = New-ScheduledTaskTrigger -AtLogOn -User $env:USERNAME
+    $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit ([TimeSpan]::Zero) -RestartCount 3 -RestartInterval (New-TimeSpan -Minutes 1)
+    $principal = New-ScheduledTaskPrincipal -UserId $env:USERNAME -LogonType Interactive -RunLevel Limited
+    Register-ScheduledTask -TaskName $script:AgentTaskName -Action $action -Trigger $trigger -Settings $settings -Principal $principal -Description 'DropMyInfo: PC 실측값과 원본 열기(127.0.0.1 전용)' -Force | Out-Null
+    Start-ScheduledTask -TaskName $script:AgentTaskName
+    return $exe
+}
+
+function Unregister-DmiHostAgent {
+    <# 자동 실행 등록을 지우고 에이전트를 멈춘다. 복사한 실행 파일도 지운다. 데이터는 건드리지 않는다. #>
+    Unregister-ScheduledTask -TaskName $script:AgentTaskName -Confirm:$false -ErrorAction SilentlyContinue
+    Get-Process -Name 'dmi-host-agent' -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+    Remove-Item -LiteralPath (Join-Path $env:LOCALAPPDATA 'DropMyInfo\dmi-host-agent.exe') -Force -ErrorAction SilentlyContinue
+}
+
+Export-ModuleMember -Function Initialize-DmiDataRoot, Read-DmiEnvFile, Write-DmiEnvFile, ConvertTo-DmiComposePath, Start-DmiHostAgent, Register-DmiHostAgent, Unregister-DmiHostAgent

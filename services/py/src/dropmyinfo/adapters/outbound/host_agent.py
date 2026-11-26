@@ -45,3 +45,22 @@ class HostAgentClient:
             return "down", None
         data: dict[str, Any] = r.json()
         return "ok", data
+
+    async def open_original(self, sha256: str, ext: str, name: str) -> tuple[int, dict[str, Any]]:
+        """에이전트에 원본 열기를 맡긴다(해시·형식·이름만 보낸다, 경로는 보내지 않는다). (상태 코드, 응답)"""
+        token = self._token()
+        if not token:
+            return 503, {"code": "AGENT_UNAVAILABLE"}
+        try:
+            async with httpx.AsyncClient(timeout=15.0) as client:
+                r = await client.post(
+                    f"{self._base}/v1/open",
+                    headers={"Authorization": f"Bearer {token}"},
+                    json={"sha256": sha256, "ext": ext, "name": name[:200]},
+                )
+        except httpx.HTTPError:
+            return 503, {"code": "AGENT_UNAVAILABLE"}
+        body: dict[str, Any] = (
+            r.json() if r.headers.get("content-type", "").startswith("application/json") else {}
+        )
+        return r.status_code, body

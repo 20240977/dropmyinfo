@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import secrets
 import threading
 import urllib.error
@@ -89,3 +90,63 @@ def test_short_token_refused(tmp_path: Path) -> None:
     f.write_text("short", encoding="utf-8")
     with pytest.raises(SystemExit):
         dmi_agent.load_token(f)
+
+
+# ── 원본 열기 (Phase 42) ────────────────────────────────
+
+
+def post(base: str, path: str, body: dict, origin: str | None = None) -> tuple[int, dict]:
+    data = json.dumps(body).encode()
+    req = urllib.request.Request(f"{base}{path}", data=data, method="POST")
+    req.add_header("Authorization", f"Bearer {TOKEN}")
+    req.add_header("Content-Type", "application/json")
+    if origin:
+        req.add_header("Origin", origin)
+    try:
+        with urllib.request.urlopen(req, timeout=15) as r:
+            return r.status, json.loads(r.read())
+    except urllib.error.HTTPError as e:
+        return e.code, json.loads(e.read())
+
+
+@pytest.fixture(scope="module")
+def opened(base: str, tmp_path_factory: pytest.TempPathFactory) -> tuple[str, list[Path], str, Path]:
+    import hashlib
+
+    root = tmp_path_factory.mktemp("root")
+    data = b"%PDF-1.4 test"
+    sha = hashlib.sha256(data).hexdigest()
+    f = root / "originals" / sha[:2] / sha[2:4] / sha
+    f.parent.mkdir(parents=True)
+    f.write_bytes(data)
+    launched: list[Path] = []
+    dmi_agent.Handler.data_root = root
+    dmi_agent.Handler.launcher = staticmethod(launched.append)
+    return base, launched, sha, f
+
+
+def test_open_makes_read_only_copy_and_launches(opened: tuple) -> None:
+    base, launched, sha, src = opened
+    status, r = post(base, "/v1/open", {"sha256": sha, "ext": "pdf", "name": "../../과제 보고서.pdf"})
+    assert status == 200 and r["name"] == "과제 보고서.pdf"
+    copy = launched[-1]
+    assert copy.read_bytes() == src.read_bytes() and copy != src
+    assert not os.access(copy, os.W_OK)  # 읽기 전용 사본
+    assert dmi_agent.OPEN_DIR_NAME in str(copy)  # 내부 원본 경로가 아니라 임시 사본을 연다
+
+
+def test_open_rejects_executables_paths_and_browser(opened: tuple) -> None:
+    base, launched, sha, src = opened
+    before = len(launched)
+    for ext in ("exe", "bat", "cmd", "ps1", "vbs", "js", "lnk", "msi", "scr", "hta"):
+        assert post(base, "/v1/open", {"sha256": sha, "ext": ext, "name": "x"})[0] == 422
+    assert post(base, "/v1/open", {"sha256": "../../Windows/System32/calc", "ext": "pdf"})[0] == 400
+    assert post(base, "/v1/open", {"sha256": sha, "ext": "pdf"}, origin="https://evil.example")[0] == 403
+    assert post(base, "/v1/open", {"sha256": sha, "ext": "pdf", "name": "a" * 5000})[0] == 413
+    assert len(launched) == before  # 아무것도 열지 않았다
+
+
+def test_open_refuses_tampered_original(opened: tuple) -> None:
+    base, launched, sha, src = opened
+    src.write_bytes(b"changed")
+    assert post(base, "/v1/open", {"sha256": sha, "ext": "pdf"})[0] == 404

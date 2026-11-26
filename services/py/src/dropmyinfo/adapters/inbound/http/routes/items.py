@@ -222,6 +222,44 @@ async def patch_item(request: Request, item_id: UUID, body: ItemPatch) -> dict[s
     return await _edit(svc.update_meta(item_id, body.title, "title" in body.model_fields_set, body.tags))
 
 
+OPEN_MESSAGES = {
+    "TYPE_NOT_ALLOWED": "이 형식은 안전을 위해 외부 앱으로 열지 않습니다. 원본 내려받기를 쓰세요.",
+    "ORIGINAL_MISSING": "보관한 원본을 찾지 못했거나 내용이 바뀌었습니다. 무결성 검사를 확인하세요.",
+    "AGENT_UNAVAILABLE": "PC 실측 에이전트가 꺼져 있어 열 수 없습니다. scripts\\start.ps1을 다시 실행하세요.",
+}
+
+
+@router.post("/items/{item_id}/open")
+async def open_item(request: Request, item_id: UUID) -> dict[str, Any]:
+    """외부 기본 앱으로 원본 열기 (PRD UI-6.3): 에이전트가 읽기 전용 임시 사본을 연다. 내부 원본 경로는 노출하지 않는다."""
+    from sqlalchemy import text
+
+    ctx = request.app.state.ctx
+    async with ctx.service("engine").connect() as conn:
+        r = (
+            await conn.execute(
+                text(
+                    "SELECT i.ext, v.original_name, v.blob_sha256 FROM items i "
+                    "JOIN item_versions v ON v.id = i.current_version_id WHERE i.id = :id AND i.deleted_at IS NULL"
+                ),
+                {"id": item_id},
+            )
+        ).first()
+    if r is None or not r.blob_sha256:
+        raise ApiError(404, "NOT_FOUND", "자료를 찾을 수 없습니다.", False)
+    ext = r.original_name.rsplit(".", 1)[-1] if "." in r.original_name else r.ext
+    status, body = await ctx.service("host_agent").open_original(r.blob_sha256, ext.lower(), r.original_name)
+    if status != 200:
+        code = str(body.get("code", "AGENT_UNAVAILABLE"))
+        raise ApiError(
+            status if status in (404, 422, 503) else 502,
+            code,
+            OPEN_MESSAGES.get(code, "원본을 열지 못했습니다."),
+            code == "AGENT_UNAVAILABLE",
+        )
+    return {"opened": True}
+
+
 @router.get("/items/{item_id}/versions")
 async def item_versions(request: Request, item_id: UUID) -> dict[str, Any]:
     return await _edit(request.app.state.ctx.service("edits").versions(item_id))

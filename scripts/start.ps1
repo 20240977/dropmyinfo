@@ -6,6 +6,10 @@
 .PARAMETER ChangeDataRoot
   내부 데이터를 새 로컬 폴더로 옮긴다(LOC-007). 새 경로 사전 검사 → 서비스 정지 → 복사 → 원본 해시·파일 수 확인 →
   .env 전환 → 시작. 지금 위치는 지우지 않고 그대로 남긴다. 새 폴더는 비어 있어야 한다.
+.PARAMETER RegisterAgent
+  호스트 에이전트를 로그온 시 자동 시작하도록 작업 스케줄러에 등록한다(지금 사용자, 관리자 권한 불필요).
+.PARAMETER UnregisterAgent
+  자동 시작 등록을 지운다.
 .PARAMETER Restore
   데이터 루트의 backups 안 백업 이름(예: 20261126-174810). 서비스를 멈추고 지금 DB 폴더를 postgres.bak-<시각>으로
   옮겨 보존한 뒤, 빈 DB에 백업을 복원하고 빠진 원본을 채운다(구현설계서 18.2). 지금 데이터는 지우지 않는다.
@@ -17,6 +21,8 @@ param(
     [switch]$NoBuild,
     [string]$Restore,
     [string]$ChangeDataRoot,
+    [switch]$RegisterAgent,
+    [switch]$UnregisterAgent,
     [int]$HealthTimeoutSec = 300
 )
 $ErrorActionPreference = 'Stop'
@@ -170,6 +176,12 @@ while ((Get-Date) -lt $deadline) {
 }
 if (-not $ready) { Write-Host '서비스가 제시간에 준비되지 않았습니다. docker compose logs 로 확인하세요.' -ForegroundColor Red; exit 1 }
 # 9. 호스트 에이전트 (PC 실측값). 없거나 멈춰도 앱은 그대로 동작한다
+if ($UnregisterAgent) { Unregister-DmiHostAgent; Write-Host '에이전트 자동 실행 등록을 지웠습니다.' }
+if ($RegisterAgent) {
+    $exe = Register-DmiHostAgent -Root $root -Repo $repo
+    Write-Host "로그온할 때 에이전트가 자동으로 시작되도록 등록했습니다: $exe" -ForegroundColor Green
+    Write-Host '처음 실행할 때 Windows SmartScreen이 경고하면, 직접 빌드한 DropMyInfo 에이전트가 맞는지 확인한 뒤 [추가 정보] → [실행]을 누르세요.'
+}
 $agent = Start-DmiHostAgent -Root $root -Repo $repo
 if ($agent -eq 'missing') { Write-Host 'PC 실측 에이전트가 없습니다(PC 상태 카드는 브라우저 정보만 보입니다).' -ForegroundColor Yellow }
 Write-Host 'DropMyInfo가 준비되었습니다: http://127.0.0.1:17831' -ForegroundColor Green
