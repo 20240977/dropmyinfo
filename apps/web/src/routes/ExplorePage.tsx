@@ -1,7 +1,9 @@
+import { useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { useOverview } from '../api/queries'
 import { EmptyState, formatBytes, formatDate } from '../components/common'
 import { findNode, useGraph, type Graph, type GraphCluster, type GraphNode } from '../features/explore/api'
+import { ExploreCanvas3D } from '../features/explore/ExploreCanvas3D'
 import { ExploreMap2D } from '../features/explore/ExploreMap2D'
 import { useFileActions } from '../features/ingest/fileActions'
 import { Shell } from '../shell/Shell'
@@ -59,7 +61,10 @@ export function ExplorePage() {
   const { connectFolder, pickFiles } = useFileActions()
   const onAction = (a: 'connect-folder' | 'pick-files') => (a === 'connect-folder' ? connectFolder() : pickFiles())
   const { data: graph, isError } = useGraph(overview.item_count > 0)
-  const mode = params.get('mode') === '3d' ? '3d' : '2d'
+  // 기본은 3D(프로토타입과 같음). WebGL을 쓸 수 없으면 원인을 보여 주고 2D로 자동 전환(FR-VIZ-008)
+  const [fallback, setFallback] = useState<string | null>(null)
+  const asked = params.get('mode') === '2d' ? '2d' : '3d'
+  const mode = fallback ? '2d' : asked
   const cluster = params.get('cluster')
   const nodeParam = params.get('node')
 
@@ -121,23 +126,45 @@ export function ExplorePage() {
         <section className="explore-canvas" aria-label="지식 지도">
           <div className="explore-top">
             <div className="mode-switch" role="group" aria-label="보기 방식">
-              <button className={mode === '3d' ? 'active' : ''} aria-pressed={mode === '3d'} disabled title="3D 지식 공간은 준비 중입니다">
+              <button
+                className={mode === '3d' ? 'active' : ''}
+                aria-pressed={mode === '3d'}
+                disabled={!!fallback}
+                title={fallback ?? undefined}
+                onClick={() => update({ mode: null })}
+              >
                 3D
               </button>
-              <button className={mode === '2d' ? 'active' : ''} aria-pressed={mode === '2d'} onClick={() => update({ mode: null })}>
+              <button className={mode === '2d' ? 'active' : ''} aria-pressed={mode === '2d'} onClick={() => update({ mode: '2d' })}>
                 2D
               </button>
             </div>
           </div>
-          <div className="graph-stage">
-            <ExploreMap2D
+          {fallback && (
+            <div className="explore-fallback" role="status">
+              {fallback}. 2D 지도로 보여 드립니다.
+            </div>
+          )}
+          {mode === '3d' ? (
+            <ExploreCanvas3D
               graph={graph}
               cluster={hit?.cluster.key ?? cluster}
               nodeId={hit?.node.id ?? null}
               onSelectCluster={selectCluster}
               onSelectNode={(id, key) => update({ cluster: key, node: id })}
+              onFallback={setFallback}
             />
-          </div>
+          ) : (
+            <div className="graph-stage">
+              <ExploreMap2D
+                graph={graph}
+                cluster={hit?.cluster.key ?? cluster}
+                nodeId={hit?.node.id ?? null}
+                onSelectCluster={selectCluster}
+                onSelectNode={(id, key) => update({ cluster: key, node: id })}
+              />
+            </div>
+          )}
           <div className="explore-hint">{hintText(graph)}</div>
         </section>
         <aside className="explore-side right" aria-label="선택한 파일 상세">

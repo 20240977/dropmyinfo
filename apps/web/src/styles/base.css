@@ -363,3 +363,9 @@
 .map-2d .map-cluster:focus-visible circle, .map-2d .map-node:focus-visible circle { stroke: #ffd666; stroke-width: 4; }
 .map-2d .map-node:hover circle { stroke: white; stroke-width: 2; }
 .explore-side .text-link { color: #a9b6ff; }
+
+/* Phase 32: 3D 지식 공간 */
+.three-stage { position: relative; }
+.three-stage .three-canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; cursor: grab; }
+.three-stage .three-canvas:active { cursor: grabbing; }
+.explore-fallback { position: absolute; z-index: 3; left: 50%; top: 60px; transform: translateX(-50%); max-width: 80%; padding: 8px 12px; border-radius: 9px; background: rgba(60, 40, 16, .9); border: 1px solid #8a6a2a; color: #ffe2a8; font-size: .78rem; }

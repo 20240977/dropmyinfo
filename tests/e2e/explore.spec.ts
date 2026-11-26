@@ -21,7 +21,7 @@ test('그래프 노드 수는 실제 자료 수와 맞고 가상 노드가 없�
 test('키보드만으로 군집을 고르고 원문까지 간다, 선택은 URL에 남는다', async ({ page, request }) => {
   const g = await (await request.get('/api/v1/graph')).json()
   test.skip(!g.clusters.length, '실제 자료가 필요하다')
-  await page.goto('/explore')
+  await page.goto('/explore?mode=2d')
   const target = g.clusters[g.clusters.length - 1]
   const node = page.getByRole('button', { name: `${target.title} ${target.count.toLocaleString()}개` })
   await node.focus()
@@ -54,5 +54,5 @@ test('홈 미리보기에서 지식 공간으로 들어간다', async ({ page, r
   await page.goto('/')
   await page.getByRole('link', { name: '지식 공간으로 들어가기' }).click()
   await expect(page).toHaveURL(/\/explore/)
-  await expect(page.getByRole('group', { name: '연결한 실제 파일의 2차원 구조' })).toBeVisible()
+  await expect(page.getByRole('button', { name: /개 실제 파일/ }).first()).toBeVisible() // 기본은 3D, 군집 라벨이 보인다
 })

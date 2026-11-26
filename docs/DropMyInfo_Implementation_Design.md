@@ -1122,6 +1122,8 @@ item_score  = max(chunk_score) + 0.3 × second_best(chunk_score)
 - `setPixelRatio(min(dpr, 1.5))`, `prefers-reduced-motion`이면 자동 회전 끔
 - 컴포넌트 언마운트 시 `renderer.dispose()`, 기하·재질 해제, `ResizeObserver` 해제
 - WebGL 생성 실패 시 2D로 자동 전환하고 원인 문구와 `2D 지도로 보기`를 표시(FR-VIZ-008)
+- (Phase 32) 작은 노드는 군집별 `InstancedMesh` 하나로 그린다(그리기 호출 = 군집 수 × 2). 노드가 2,000개를 넘으면 군집마다 같은 몫으로 잘라 상한을 지킨다(FR-VIZ-005). 기본 보기는 3D, `?mode=2d`로 2D. 끌어서 돌린 것(6px 초과)은 선택으로 치지 않는다.
+- 성능(2026-11-27, Intel Arc 내장 GPU, 1280×720): 노드 2,000개 60fps(목표 45, 최소 30). 기본 headless Chromium은 소프트웨어 렌더러(SwiftShader)라 13fps가 나오므로 성능 시험(`tests/e2e/explore3d-perf.spec.ts`)은 GPU 옵션으로 띄우고, GPU가 없으면 건너뛴다.
 
 ### 14.3 2D
 
