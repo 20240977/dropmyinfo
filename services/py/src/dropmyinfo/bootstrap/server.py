@@ -19,6 +19,7 @@ from dropmyinfo.adapters.inbound.http.routes import (
     items,
     overview,
     search,
+    tools,
 )
 from dropmyinfo.bootstrap.container import build_context
 from dropmyinfo.bootstrap.migrate import run_migrations
@@ -38,6 +39,7 @@ def build_app() -> FastAPI:
             search.router,
             graph.router,
             assistant.router,
+            tools.router,
             ai.router,
             internal.router,
         ),

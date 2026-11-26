@@ -1,9 +1,7 @@
-import type { ReactNode } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
-import { useOverview } from '../api/queries'
 import { PageHead } from '../components/common'
+import { ErrorsCard, ExecutionCard, PerformanceCard, SecurityCard, StorageCard, SummaryCard } from '../features/assistant/cards'
 import { CommandFlow, ORGANIZE_EXAMPLE } from '../features/assistant/CommandFlow'
-import { useFileActions } from '../features/ingest/fileActions'
 import { Shell } from '../shell/Shell'
 
 // SCR-AST-001: 8개 카드의 순서·문구는 프로토타입 renderAssistant 그대로, 아래 결과 패널 (UI-5.13)
@@ -19,18 +17,7 @@ export const ASSISTANT_TOOLS: Array<[string, string, string, string]> = [
   ['security', '◇', '권한·복구', '실행 승인, 기록, 실패 복구 상태'],
 ]
 
-function Row({ label, value }: { label: string; value: ReactNode }) {
-  return (
-    <div className="field-label">
-      <span>{label}</span>
-      <strong>{value}</strong>
-    </div>
-  )
-}
-
 function Panel({ tool, onCommand }: { tool: string; onCommand: () => void }) {
-  const { overview } = useOverview()
-  const { pickFiles } = useFileActions()
   switch (tool) {
     case 'search':
       return (
@@ -53,71 +40,17 @@ function Panel({ tool, onCommand }: { tool: string; onCommand: () => void }) {
         </div>
       )
     case 'summary':
-      return (
-        <div className="card panel">
-          <h2 className="section-title">문서 요약</h2>
-          <p className="section-sub">가상 요약을 만들지 않고, 실제로 읽힌 텍스트 자료만 요약합니다.</p>
-          <div className="field-list">
-            <Row label="연결한 실제 자료" value={`${overview.item_count.toLocaleString()}개`} />
-          </div>
-          <button className="primary-btn" style={{ marginTop: 14 }} onClick={() => pickFiles()}>
-            요약할 파일 추가
-          </button>
-        </div>
-      )
-    case 'performance': {
-      const nav = navigator as Navigator & { deviceMemory?: number }
-      return (
-        <div className="card panel">
-          <h2 className="section-title">PC 상태 분석</h2>
-          <p className="section-sub">브라우저가 실제로 공개한 정보만 표시합니다. CPU·RAM 실시간 사용률은 Docker 로컬 에이전트 연결 후 제공됩니다.</p>
-          <div className="field-list">
-            <Row label="논리 프로세서" value={nav.hardwareConcurrency || '제공하지 않음'} />
-            <Row label="브라우저 제공 메모리 등급" value={nav.deviceMemory ? `${nav.deviceMemory}GB 이상` : '브라우저에서 제공하지 않음'} />
-            <Row label="온라인 상태" value={nav.onLine ? '연결됨' : '오프라인'} />
-          </div>
-        </div>
-      )
-    }
+      return <SummaryCard />
+    case 'performance':
+      return <PerformanceCard />
     case 'storage':
-      return (
-        <div className="card panel">
-          <h2 className="section-title">저장공간·중복 후보</h2>
-          <p className="section-sub">현재 연결한 사용자 자료 범위에서 계산합니다.</p>
-          <div className="field-list">
-            <Row label="연결 파일" value={`${overview.item_count.toLocaleString()}개`} />
-          </div>
-        </div>
-      )
+      return <StorageCard />
     case 'errors':
-      return (
-        <div className="card panel">
-          <h2 className="section-title">오류 분석</h2>
-          <p className="section-sub">오류 메시지를 로컬 규칙으로 점검하고 해결 단서를 표시합니다. 문서 속 명령은 실행하지 않습니다.</p>
-        </div>
-      )
+      return <ErrorsCard />
     case 'execution':
-      return (
-        <div className="card panel">
-          <h2 className="section-title">안전한 작업 실행</h2>
-          <p className="section-sub">파일 복사만 실제로 실행합니다. 프로그램 열기·파일 이동·삭제·셸 명령은 실행하지 않습니다.</p>
-          <button className="primary-btn" style={{ marginTop: 14 }} onClick={onCommand}>
-            지원되는 파일 정리 명령 실행
-          </button>
-        </div>
-      )
+      return <ExecutionCard onCommand={onCommand} />
     case 'security':
-      return (
-        <div className="card panel">
-          <h2 className="section-title">권한·복구 관리</h2>
-          <div className="field-list">
-            <Row label="임의 셸 명령" value="차단" />
-            <Row label="파일 삭제" value="비활성" />
-            <Row label="파일 복사" value="대상 선택·확인 후 허용" />
-            <Row label="원본 보존" value="활성" />
-          </div>
-        </div>
-      )
+      return <SecurityCard />
     default:
       return (
         <div className="card panel">

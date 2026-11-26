@@ -1105,6 +1105,13 @@ item_score  = max(chunk_score) + 0.3 × second_best(chunk_score)
 | 작업 실행 | 허용 작업 목록 표시: `search_files`, `summarize_items`, `copy_files`, `create_folder`, `read_metrics`, `analyze_error` + 지원 명령 실행 버튼 |
 | 권한·복구 | 임의 셸 `차단`, 파일 삭제 `비활성`, 파일 복사 `대상 선택·확인 후 허용`, 원본 보존 `활성`, 완료된 정리 명령 수(`assistant_runs` 완료 수) |
 
+**구현 메모 (Phase 36):**
+
+- 확정 중복은 같은 sha256이 두 곳 이상(자료 현재 버전 + `item_sources`의 다른 경로)에 있는 묶음이다. 이름·크기 후보는 해시가 서로 다른 묶음만 남긴다.
+- 데이터 루트 남은 공간은 `/data`가 아니라 PC 폴더가 바인드된 `/data/originals`에서 잰다. `/data` 자체는 Docker 가상 디스크라 실제 드라이브보다 크게 나온다(1TB 대 122GB).
+- 오류 분석은 고정 문장만 돌려준다. 입력을 응답에 되돌리지 않으므로 로그 속 `<script>`·명령이 화면에 다시 그려지지 않는다.
+- `/system/status`는 DB·큐·임베딩·OCR·Tika를 각각 1.5초 제한으로 확인한다. CPU·메모리 사용률은 `null`이고, 화면에는 '로컬 에이전트 연결 후 제공'으로 보인다.
+
 ---
 
 ## 14. 지식 탐험 구현
