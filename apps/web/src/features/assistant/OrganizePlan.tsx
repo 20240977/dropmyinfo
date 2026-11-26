@@ -127,7 +127,15 @@ export function OrganizePlan({ plan, onEdit, onClose }: { plan: Plan; onEdit: ()
         )}
         <div className="modal-actions">
           {failed.length > 0 && (
-            <button className="soft-btn" onClick={() => void copy(run, failed.map((f) => f.item_id))}>
+            <button
+              className="soft-btn"
+              onClick={() =>
+                void copy(
+                  run,
+                  failed.map((f) => f.item_id),
+                )
+              }
+            >
               실패 항목만 다시 시도
             </button>
           )}

@@ -201,7 +201,12 @@ export function ExplorePage() {
               <h2 style={{ marginTop: 14 }}>주제</h2>
               {topicClusters.length ? (
                 topicClusters.map((c) => (
-                  <button key={c.key} className={`cluster-btn ${cluster === c.key ? 'active' : ''}`} aria-pressed={cluster === c.key} onClick={() => selectCluster(c.key)}>
+                  <button
+                    key={c.key}
+                    className={`cluster-btn ${cluster === c.key ? 'active' : ''}`}
+                    aria-pressed={cluster === c.key}
+                    onClick={() => selectCluster(c.key)}
+                  >
                     <i className="cluster-dot" style={{ background: c.color }} />
                     <span>
                       {c.title}

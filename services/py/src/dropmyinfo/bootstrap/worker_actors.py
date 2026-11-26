@@ -64,6 +64,9 @@ def runtime() -> tuple[PipelineRunner, Reconciler]:
 
 @dramatiq.actor(actor_name="process_item", queue_name="default", max_retries=0, time_limit=60 * 60 * 1000)
 def process_item(job_id: str, step: str) -> None:
+    if step == "export":
+        run_export(UUID(job_id))
+        return
     runner, _rec = runtime()
     if step == "analyze":
         # 자동 분석(ai_analyze): 동의·민감 자료 확인 뒤 ChatGPT로 보낸다 (Phase 28)
@@ -85,6 +88,83 @@ def process_item(job_id: str, step: str) -> None:
             log.warning("analysis_schedule_failed", error_type=type(exc).__name__)
 
 
+def run_export(job_id: UUID) -> None:
+    """전체 내보내기 작업 (Phase 37, 구현설계서 7.6): backups/tmp/export_{job}.zip을 만들고 export.ready를 알린다."""
+    import json
+
+    from sqlalchemy import text
+
+    from dropmyinfo.adapters.outbound.blobstore.filesystem import FileSystemBlobStore
+    from dropmyinfo.adapters.outbound.export_zip import build_export
+    from dropmyinfo.adapters.outbound.postgres.job_store import _event
+
+    settings = get_settings()
+    engine = sync_engine(settings.sqlalchemy_url())
+    events = RedisEventNotifier(settings.redis_url)
+    dest = settings.data_dir / "backups" / "tmp" / f"export_{job_id}.zip"
+    with engine.begin() as conn:
+        claimed = conn.execute(
+            text(
+                "UPDATE jobs SET state = 'running', started_at = :now, attempt_count = attempt_count + 1 "
+                "WHERE id = :id AND kind = 'export' AND state = 'queued'"
+            ),
+            {"id": job_id, "now": utc_now()},
+        ).rowcount
+    if claimed != 1:
+        return  # 이미 처리했거나 취소한 작업
+
+    def progress(done: int, total: int) -> None:
+        if done % 20 == 0 or done == total:
+            with engine.begin() as c:
+                c.execute(
+                    text("UPDATE jobs SET progress_current = :d, progress_total = :t, progress_unit = 'items', "
+                         "heartbeat_at = :now WHERE id = :id"),
+                    {"d": done, "t": total, "now": utc_now(), "id": job_id},
+                )  # fmt: skip
+
+    try:
+        with engine.connect() as conn:
+            result = build_export(
+                conn, FileSystemBlobStore(settings.data_dir).path_of, dest, utc_now(), None, progress
+            )
+        with engine.begin() as conn:
+            conn.execute(
+                text(
+                    "UPDATE jobs SET state = 'succeeded', finished_at = :now, result = CAST(:r AS jsonb) WHERE id = :id"
+                ),
+                {"now": utc_now(), "r": json.dumps(result), "id": job_id},
+            )
+            _event(conn, "export.ready", {"job_id": str(job_id), **result})
+        log.info("export_done", job_id=str(job_id), items=result["item_count"], bytes=result["bytes"])
+    except Exception as exc:  # 실패는 작업 상태로 알린다
+        dest.unlink(missing_ok=True)
+        with engine.begin() as conn:
+            conn.execute(
+                text(
+                    "UPDATE jobs SET state = 'failed', finished_at = :now, error_code = 'EXPORT_FAILED', "
+                    "user_error_message = '내보내기를 만들지 못했습니다. 저장 공간을 확인한 뒤 다시 시도하세요.' WHERE id = :id"
+                ),
+                {"now": utc_now(), "id": job_id},
+            )
+            _event(conn, "export.failed", {"job_id": str(job_id)})
+        log.warning("export_failed", job_id=str(job_id), error_type=type(exc).__name__)
+    events.notify()
+
+
+def purge_export_tmp(max_age_s: int = 24 * 3600) -> int:
+    """내려받지 않은 내보내기 임시 ZIP을 하루 뒤 지운다(구현설계서 7.6)."""
+    import time
+
+    tmp = get_settings().data_dir / "backups" / "tmp"
+    removed = 0
+    if tmp.is_dir():
+        for f in tmp.glob("*.zip"):
+            if time.time() - f.stat().st_mtime > max_age_s:
+                f.unlink(missing_ok=True)
+                removed += 1
+    return removed
+
+
 def _reconcile_loop(stop: threading.Event) -> None:
     from dropmyinfo.bootstrap.container import purge_expired_uploads
 
@@ -96,6 +176,8 @@ def _reconcile_loop(stop: threading.Event) -> None:
                 log.info("jobs_requeued", count=n)
             with contextlib.suppress(Exception):
                 asyncio.run(purge_expired_uploads())
+            with contextlib.suppress(Exception):
+                purge_export_tmp()
         except Exception as exc:  # reconciler는 worker를 멈추지 않는다
             log.warning("reconcile_failed", error_type=type(exc).__name__)
 

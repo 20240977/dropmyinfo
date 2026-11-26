@@ -131,7 +131,10 @@ export function StorageCard() {
         <Row label="연결 파일" value={a.data ? `${a.data.item_count.toLocaleString()}개` : '…'} />
         <Row label="원본 합계 크기" value={a.data ? formatBytes(a.data.original_bytes) : '…'} />
         <Row label="실제 보관 크기(중복 제거 후)" value={a.data ? formatBytes(a.data.stored_bytes) : '…'} />
-        <Row label="데이터 저장 위치 남은 공간" value={a.data ? (a.data.data_root_free_bytes == null ? '확인하지 못함' : formatBytes(a.data.data_root_free_bytes)) : '…'} />
+        <Row
+          label="데이터 저장 위치 남은 공간"
+          value={a.data ? (a.data.data_root_free_bytes == null ? '확인하지 못함' : formatBytes(a.data.data_root_free_bytes)) : '…'}
+        />
         <Row label="내용이 같은 확정 중복 묶음" value={d.data ? `${d.data.confirmed.length}개` : '…'} />
         <Row label="이름·크기만 같은 후보 묶음" value={d.data ? `${d.data.candidates.length}개` : '…'} />
       </div>
@@ -186,7 +189,14 @@ function ErrorAnalyzerModal({ onDone, onClose }: { onDone: (d: Diagnosis) => voi
         <label className="field-label" htmlFor="error-log-input">
           <span>오류 메시지</span>
         </label>
-        <textarea id="error-log-input" className="notes" rows={8} value={text} placeholder="오류 메시지를 여기에 붙여 넣으세요" onChange={(e) => setText(e.target.value)} />
+        <textarea
+          id="error-log-input"
+          className="notes"
+          rows={8}
+          value={text}
+          placeholder="오류 메시지를 여기에 붙여 넣으세요"
+          onChange={(e) => setText(e.target.value)}
+        />
         {error && (
           <div className="setup-note" role="alert">
             {error}
@@ -247,7 +257,9 @@ export function ExecutionCard({ onCommand }: { onCommand: () => void }) {
       <h2 className="section-title">안전한 작업 실행</h2>
       <p className="section-sub">허용 목록에 있는 작업만 미리보기와 확인을 거쳐 실행합니다. 프로그램 실행·파일 이동·삭제·셸 명령은 하지 않습니다.</p>
       <div className="field-list" aria-label="허용 작업">
-        {data?.allowed_operations.map((o) => <Row key={o.key} label={o.label} value={o.effect} />)}
+        {data?.allowed_operations.map((o) => (
+          <Row key={o.key} label={o.label} value={o.effect} />
+        ))}
       </div>
       <button className="primary-btn" style={{ marginTop: 14 }} onClick={onCommand}>
         지원되는 파일 정리 명령 실행

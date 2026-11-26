@@ -443,6 +443,7 @@ sequenceDiagram
 - 단일·전체 내보내기는 서버가 ZIP을 스트리밍으로 만든다: `originals/`, `normalized/`(Markdown·JSON), `metadata.json`, `notes/`, `manifest.sha256`.
 - 저장 위치는 브라우저 `showSaveFilePicker`로 사용자가 고른다. OneDrive도 허용한다(FR-EXP-004). `showSaveFilePicker`가 없으면 일반 다운로드.
 - 전체 내보내기는 장시간 작업으로 만들고(`202` + job_id), 준비되면 다운로드 링크를 SSE로 알린다. ZIP 임시 파일은 `backups/tmp/`에 만들고 다운로드 후 삭제한다.
+- **구현 (Phase 37):** ZIP 구성은 `README.txt`(읽는 법), `metadata.json`(`format: dropmyinfo-export/1`, 자료별 제목·원래 경로·형식·크기·sha256·사용자/AI 태그·시각·담긴 파일), `originals/`(무압축으로 원본 그대로), `normalized/*.md`·`*.json`(본문 블록, 쪽·시트·슬라이드 소제목), `notes/*.md`, `manifest.sha256`(`sha256sum -c` 형식)이다. 이름은 `제목_자료id8자리`, UTF-8 플래그. 원본은 1MB 조각으로 흘려 쓰면서 해시를 계산한다. 단일 자료(`GET /items/{id}/export`)는 api가 스레드에서 만들어 바로 내려주고, 전체(`POST /exports`)는 worker의 `export` 단계가 `backups/tmp/export_{job}.zip`을 만들고 `export.ready` 이벤트를 남긴다. 내려받은 뒤 임시 ZIP은 지우며 다시 받으면 410이다. 내려받지 않은 임시 ZIP은 reconciler가 하루 뒤 지운다. 브라우저는 `showSaveFilePicker`가 있으면 응답 스트림을 고른 파일로 흘려 쓰고, 없으면 일반 다운로드한다. AC-11 E2E는 파이썬 표준 `zipfile`로 열어 매니페스트의 모든 해시를 다시 계산해 확인한다.
 
 ### 7.7 URL 수집과 SSRF 방지
 

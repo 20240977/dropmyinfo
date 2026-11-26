@@ -23,6 +23,7 @@ from dropmyinfo.adapters.outbound.postgres.ingest_repo import PgIngestRepository
 from dropmyinfo.adapters.outbound.postgres.item_edits import PgItemEditRepository
 from dropmyinfo.adapters.outbound.postgres.item_queries import GraphQueries, ItemContentQueries, ItemQueries
 from dropmyinfo.adapters.outbound.postgres.job_commands import PgJobCommands
+from dropmyinfo.adapters.outbound.postgres.job_store import sync_engine
 from dropmyinfo.adapters.outbound.postgres.read_models import ReadModels
 from dropmyinfo.adapters.outbound.postgres.search_engine import SearchEngine, SearchFilters
 from dropmyinfo.adapters.outbound.redis.job_queue import RecordingJobQueue
@@ -105,6 +106,7 @@ def build_context(settings: Settings, job_queue: JobQueue | None = None) -> AppC
             "job_secrets": JobSecrets(),
             "item_queries": ItemQueries(engine, settings.data_dir / "previews"),
             "graph_queries": GraphQueries(engine),
+            "sync_engine": sync_engine(settings.sqlalchemy_url()),
             "assistant": AssistantService(plan_search, PgAssistantRepository(engine), utc_now),
             "item_content": ItemContentQueries(engine),
             "edits": EditService(PgItemEditRepository(engine), blobs, queue, utc_now),
