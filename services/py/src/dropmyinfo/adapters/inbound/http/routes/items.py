@@ -12,6 +12,7 @@ from sqlalchemy import text
 
 from dropmyinfo.adapters.inbound.http.errors import ApiError
 from dropmyinfo.adapters.outbound.postgres.job_commands import JobCommandError
+from dropmyinfo.application.upload_service import IngestError
 from dropmyinfo.domain.viewer import original_delivery
 
 router = APIRouter(prefix="/api/v1")
@@ -163,3 +164,58 @@ async def retry_failed(request: Request) -> dict[str, Any]:
 async def reprocess_item(request: Request, item_id: UUID) -> dict[str, Any]:
     ctx = request.app.state.ctx
     return await _cmd(ctx.service("job_commands").reprocess(item_id, ctx.clock()))
+
+
+# --- 편집·메모·이력 (Phase 17, FR-EDT-001~007) ---
+
+
+async def _edit(coro: Any) -> dict[str, Any]:
+    try:
+        result: dict[str, Any] = await coro
+        return result
+    except IngestError as exc:
+        raise ApiError(exc.status, exc.code, exc.message) from exc
+
+
+class VersionIn(BaseModel):
+    base_version_id: UUID
+    body: str
+    title: str | None = Field(default=None, max_length=500)
+
+
+@router.post("/items/{item_id}/versions")
+async def save_version(request: Request, item_id: UUID, body: VersionIn) -> dict[str, Any]:
+    """메모·Markdown 본문 저장 → 새 버전. 편집 시작 후 다른 버전이 저장됐으면 409."""
+    svc = request.app.state.ctx.service("edits")
+    return await _edit(svc.save_body(item_id, body.base_version_id, body.body, body.title))
+
+
+class AnnotationIn(BaseModel):
+    body: str = Field(max_length=20_000)
+
+
+@router.get("/items/{item_id}/annotation")
+async def get_annotation(request: Request, item_id: UUID) -> dict[str, Any]:
+    return await _edit(request.app.state.ctx.service("edits").annotation(item_id))
+
+
+@router.put("/items/{item_id}/annotation")
+async def put_annotation(request: Request, item_id: UUID, body: AnnotationIn) -> dict[str, Any]:
+    return await _edit(request.app.state.ctx.service("edits").save_annotation(item_id, body.body))
+
+
+class ItemPatch(BaseModel):
+    title: str | None = Field(default=None, max_length=500)
+    tags: list[str] | None = Field(default=None, max_length=50)
+
+
+@router.patch("/items/{item_id}")
+async def patch_item(request: Request, item_id: UUID, body: ItemPatch) -> dict[str, Any]:
+    """사용자 제목(빈 값이면 자동 제목으로 되돌림)과 사용자 태그."""
+    svc = request.app.state.ctx.service("edits")
+    return await _edit(svc.update_meta(item_id, body.title, "title" in body.model_fields_set, body.tags))
+
+
+@router.get("/items/{item_id}/history")
+async def item_history(request: Request, item_id: UUID) -> dict[str, Any]:
+    return await _edit(request.app.state.ctx.service("edits").history(item_id))

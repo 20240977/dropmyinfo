@@ -33,3 +33,5 @@
 .sheet-grid tbody th { left: 0; text-align: right; }
 .sheet-header-row td { font-weight: 700; background: #fafbfd; }
 .sheet-grid td.in-range { background: #fff3b5; }
+/* 이력 탭 (Phase 17) */
+.history-detail { margin: 4px 0 0; color: var(--muted); font-size: .76rem; white-space: pre-wrap; word-break: break-word; }

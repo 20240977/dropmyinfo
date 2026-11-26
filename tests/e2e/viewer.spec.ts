@@ -23,7 +23,7 @@ function multiPagePdf(tag: string, pages = 3): Buffer {
   return Buffer.from(`%PDF-1.4\n${objs.join('\n')}\ntrailer<</Root 1 0 R>>\n%%EOF\n`)
 }
 
-async function uploadAndWait(page: Page, request: APIRequestContext, file: string): Promise<string> {
+async function uploadAndWait(page: Page, request: APIRequestContext, file: string, done = /READY|SEARCHABLE/): Promise<string> {
   await page.goto('/')
   const chooser = page.waitForEvent('filechooser')
   await page.getByRole('button', { name: '파일 선택' }).first().click()
@@ -40,7 +40,7 @@ async function uploadAndWait(page: Page, request: APIRequestContext, file: strin
       },
       { timeout: 120_000, intervals: [2000] },
     )
-    .toMatch(/READY|SEARCHABLE/)
+    .toMatch(done)
   return id
 }
 
@@ -78,11 +78,8 @@ test('HTML 원본은 브라우저에서 실행되지 않도록 내려받기로�
   const dir = mkdtempSync(join(tmpdir(), 'dmi-viewer-'))
   const file = join(dir, `page-${tag}.html`)
   writeFileSync(file, `<html><body><script>alert(1)</script><p>본문 ${tag}</p></body></html>`)
-  const id = await uploadAndWait(page, request, file).catch(async () => {
-    // HTML은 처리 결과가 미지원/부분일 수 있다 → 목록에서 직접 찾는다
-    const list = await (await request.get('/api/v1/items?limit=50')).json()
-    return list.items.find((i: { original_name: string }) => file.endsWith(i.original_name))?.id as string
-  })
+  // HTML은 형식에 따라 부분 처리·미지원으로 끝날 수 있다 → 처리가 끝난 상태면 된다
+  const id = await uploadAndWait(page, request, file, /READY|SEARCHABLE|PARTIAL_READY|UNSUPPORTED|FAILED/)
   const orig = await request.get(`/api/v1/items/${id}/original`)
   expect(orig.headers()['content-type']).toBe('application/octet-stream')
   expect(orig.headers()['content-disposition']).toMatch(/^attachment/)

@@ -8,11 +8,13 @@ from dropmyinfo.adapters.outbound.blobstore.filesystem import FileSystemBlobStor
 from dropmyinfo.adapters.outbound.filetype import MagicFileTypeDetector
 from dropmyinfo.adapters.outbound.postgres.db import PgInstallationRepository, make_engine
 from dropmyinfo.adapters.outbound.postgres.ingest_repo import PgIngestRepository
+from dropmyinfo.adapters.outbound.postgres.item_edits import PgItemEditRepository
 from dropmyinfo.adapters.outbound.postgres.item_queries import ItemContentQueries, ItemQueries
 from dropmyinfo.adapters.outbound.postgres.job_commands import PgJobCommands
 from dropmyinfo.adapters.outbound.postgres.read_models import ReadModels
 from dropmyinfo.adapters.outbound.redis.job_queue import RecordingJobQueue
 from dropmyinfo.application.capture_service import CaptureService
+from dropmyinfo.application.edit_service import EditService
 from dropmyinfo.application.gate_service import GateService
 from dropmyinfo.application.ports.ingest import JobQueue
 from dropmyinfo.application.upload_service import UploadService
@@ -59,6 +61,7 @@ def build_context(settings: Settings, job_queue: JobQueue | None = None) -> AppC
             "job_secrets": JobSecrets(),
             "item_queries": ItemQueries(engine, settings.data_dir / "previews"),
             "item_content": ItemContentQueries(engine),
+            "edits": EditService(PgItemEditRepository(engine), blobs, queue, utc_now),
             "job_commands": PgJobCommands(engine, queue),
             "internal_token": read_internal_token(settings.config_dir),
         },

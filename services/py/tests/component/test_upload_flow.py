@@ -353,3 +353,121 @@ async def test_item_content_and_original(env: Env, tmp_path: Path) -> None:
     assert (
         await env.client.get("/api/v1/items/00000000-0000-0000-0000-000000000000/content")
     ).status_code == 404
+
+
+def _mount_items(env: Env) -> None:
+    """자료 API 라우터와 편집 서비스를 테스트 앱에 붙인다."""
+    from dropmyinfo.adapters.inbound.http.routes import items
+    from dropmyinfo.adapters.outbound.postgres.item_edits import PgItemEditRepository
+    from dropmyinfo.adapters.outbound.postgres.item_queries import ItemContentQueries
+    from dropmyinfo.application.edit_service import EditService
+
+    app = env.client._transport.app  # type: ignore[attr-defined]
+    ctx = app.state.ctx
+    if "edits" in ctx.services:
+        return
+    blobs = FileSystemBlobStore(env.data)
+    ctx.services["item_content"] = ItemContentQueries(env.engine)
+    ctx.services["blobs"] = blobs
+    ctx.services["edits"] = EditService(PgItemEditRepository(env.engine), blobs, env.queue, lambda: NOW)
+    app.include_router(items.router)
+
+
+async def test_note_edit_creates_new_version_and_keeps_old(env: Env) -> None:
+    _mount_items(env)
+    r = await env.client.post("/api/v1/ingest/text", json={"body": "첫 내용\n둘째 줄", "tags": []}, headers=H)
+    item_id = r.json()["item_id"]
+    v1 = await env.scalar("SELECT current_version_id FROM items WHERE id = :i", i=item_id)
+    v1_sha = await env.scalar("SELECT blob_sha256 FROM item_versions WHERE id = :v", v=v1)
+
+    bad = await env.client.post(
+        f"/api/v1/items/{item_id}/versions",
+        json={"base_version_id": "00000000-0000-0000-0000-000000000001", "body": "x"},
+        headers=H,
+    )
+    assert bad.status_code == 409 and bad.json()["code"] == "VERSION_CONFLICT"
+
+    ok = await env.client.post(
+        f"/api/v1/items/{item_id}/versions",
+        json={"base_version_id": str(v1), "body": "고친 내용", "title": "내 제목"},
+        headers=H,
+    )
+    assert ok.status_code == 200, ok.text
+    assert ok.json()["version_no"] == 2
+    assert await env.scalar("SELECT count(*) FROM item_versions WHERE item_id = :i", i=item_id) == 2
+    assert (env.data / "originals" / v1_sha[:2] / v1_sha[2:4] / v1_sha).read_text(
+        "utf-8"
+    ) == "첫 내용\n둘째 줄"
+    assert await env.scalar("SELECT display_title FROM items WHERE id = :i", i=item_id) == "내 제목"
+    assert await env.scalar("SELECT system_title FROM items WHERE id = :i", i=item_id) == "고친 내용"
+    assert await env.scalar(
+        "SELECT kind FROM jobs WHERE item_id = :i ORDER BY created_at DESC, kind LIMIT 1", i=item_id
+    ) in ("reprocess", "ingest")
+    assert (
+        await env.scalar("SELECT count(*) FROM jobs WHERE item_id = :i AND kind = 'reprocess'", i=item_id)
+        == 1
+    )
+    fields = await env.scalar(
+        "SELECT string_agg(field, ',' ORDER BY field) FROM revisions WHERE entity_id = :i", i=item_id
+    )
+    assert fields == "body,title"
+
+    # 옛 버전 기준으로 다시 저장하면 충돌
+    stale = await env.client.post(
+        f"/api/v1/items/{item_id}/versions", json={"base_version_id": str(v1), "body": "또"}, headers=H
+    )
+    assert stale.status_code == 409
+
+    h = (await env.client.get(f"/api/v1/items/{item_id}/history")).json()["entries"]
+    assert h[-1]["field"] == "created"
+    body_rev = next(e for e in h if e["field"] == "body")
+    assert body_rev["before"]["preview"] == "첫 내용 둘째 줄"
+    assert body_rev["after"] == {"version_no": 2, "preview": "고친 내용"}
+    assert body_rev["actor"] == "user"
+
+
+async def test_external_file_is_not_editable(env: Env) -> None:
+    _mount_items(env)
+    r = await upload(env, b"plain text file", "a.txt")
+    item_id = r.json()["item_id"]
+    v1 = await env.scalar("SELECT current_version_id FROM items WHERE id = :i", i=item_id)
+    res = await env.client.post(
+        f"/api/v1/items/{item_id}/versions", json={"base_version_id": str(v1), "body": "x"}, headers=H
+    )
+    assert res.status_code == 422 and res.json()["code"] == "NOT_EDITABLE"
+
+
+async def test_annotation_title_tags_are_separate_and_audited(env: Env) -> None:
+    _mount_items(env)
+    r = await upload(env, b"report body", "report.txt")
+    item_id = r.json()["item_id"]
+    a = await env.client.put(f"/api/v1/items/{item_id}/annotation", json={"body": "내 메모"}, headers=H)
+    assert a.json() == {"changed": True}
+    same = await env.client.put(f"/api/v1/items/{item_id}/annotation", json={"body": "내 메모"}, headers=H)
+    assert same.json() == {"changed": False}
+    assert (await env.client.get(f"/api/v1/items/{item_id}/annotation")).json()["body"] == "내 메모"
+    # 원문(블롭)은 그대로
+    assert await env.scalar("SELECT count(*) FROM item_versions WHERE item_id = :i", i=item_id) == 1
+
+    p = await env.client.patch(
+        f"/api/v1/items/{item_id}",
+        json={"title": "보고서", "tags": ["과제", " 과제 ", "네트워크"]},
+        headers=H,
+    )
+    assert p.json() == {"changed": True}
+    assert await env.scalar("SELECT display_title FROM items WHERE id = :i", i=item_id) == "보고서"
+    # 제목만 비우면 자동 제목으로 돌아가고 태그는 그대로
+    await env.client.patch(f"/api/v1/items/{item_id}", json={"title": ""}, headers=H)
+    assert await env.scalar("SELECT display_title FROM items WHERE id = :i", i=item_id) == "report"
+    tags = await env.scalar(
+        "SELECT string_agg(t.name, ',' ORDER BY t.name) FROM item_tags it JOIN tags t ON t.id = it.tag_id "
+        "WHERE it.item_id = :i",
+        i=item_id,
+    )
+    assert tags == "과제,네트워크"
+    h = (await env.client.get(f"/api/v1/items/{item_id}/history")).json()["entries"]
+    assert [e["field"] for e in h].count("title") == 2
+    tag_rev = next(e for e in h if e["field"] == "tags")
+    assert tag_rev["before"] == [] and tag_rev["after"] == ["과제", "네트워크"]
+    ann = next(e for e in h if e["field"] == "annotation")
+    assert ann["before"] is None and ann["after"] == "내 메모"
