@@ -1011,6 +1011,8 @@ item_score  = max(chunk_score) + 0.3 × second_best(chunk_score)
 
 **스파이크 필요:** DevKit의 정확한 API와 버전은 M3 시작 시 1주 스파이크로 확인하고 고정한다(PRD 28). 브리지 내부 API(`/internal/*`)는 이 문서에서 고정하므로, DevKit 세부가 바뀌어도 Python 쪽 코드는 영향을 받지 않는다.
 
+**스파이크 결과 (Phase 25, 2026-11-26):** 실제 계정으로 로그인·모델 목록(10개)·스트리밍 생성을 확인했다. DevKit은 npm에 없어 `openai/sign-in-with-chatgpt-devkit` 커밋 `0a36fef`(`@siwc/local` 0.1.0)를 고정해 소스로 빌드한다. 라이선스는 **비상업 전용**(개인 학습·실험·개발)이며 상업적 사용에는 OpenAI와 별도 계약이 필요하다. 오류 코드 변환, 엔드포인트, 이벤트 형식은 `docs/contracts/chatgpt-bridge-internal.md`에 확정했고, 계약 테스트는 `services/py/tests/contract/`에 있다(`pytest -m contract`). 콜백 포트는 첫 등록 때 고정되므로 브리지는 처음부터 `17832`로 등록한다. 스파이크는 포트 1455로 별도 등록했다.
+
 ### 12.2 동의와 전송 규칙
 
 | 설정 키 | 기본값 | 의미 |

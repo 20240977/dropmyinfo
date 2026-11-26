@@ -59,8 +59,9 @@ asyncio_default_fixture_loop_scope = "function"
 markers = [
   "component: 실제 외부 경계(DB 등)가 필요한 테스트",
   "integration: compose 전체가 필요한 테스트",
+  "contract: 실행 중인 chatgpt-bridge 내부 API 계약 (DMI_BRIDGE_URL, DMI_INTERNAL_TOKEN)",
 ]
-addopts = "-m 'not component and not integration'"
+addopts = "-m 'not component and not integration and not contract'"
 
 [tool.ruff]
 line-length = 110
