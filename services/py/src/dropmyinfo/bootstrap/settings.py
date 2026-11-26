@@ -13,6 +13,7 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_prefix="DMI_", extra="ignore")
 
     data_dir: Path = Path("/data")
+    data_root_display: str = ""  # 호스트(Windows) 기준 데이터 루트 절대 경로. 화면 표시용
     database_url: str | None = None  # 테스트용 직접 지정
     db_host: str = "postgres"
     db_port: int = 5432

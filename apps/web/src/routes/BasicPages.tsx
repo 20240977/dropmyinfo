@@ -3,6 +3,8 @@ import { useSearchParams } from 'react-router-dom'
 import { useOverview } from '../api/queries'
 import { EmptyState, PageHead } from '../components/common'
 import { useFileActions } from '../features/ingest/fileActions'
+import { useItems } from '../features/items/api'
+import { ItemListRow } from '../features/items/parts'
 import { Shell } from '../shell/Shell'
 
 function useEmptyAction() {
@@ -70,10 +72,28 @@ export function ExplorePage() {
 
 export function RecentPage() {
   const onAction = useEmptyAction()
+  // SCR-RECENT-001: 수정·작성 시각 내림차순 단일 목록 (PRD UI-5.11)
+  const { data, isLoading, fetchNextPage, hasNextPage, isFetchingNextPage } = useItems('all', 'modified', 50)
+  const items = data?.pages.flatMap((p) => p.items) ?? []
   return (
     <Shell>
       <PageHead title="최근 자료" sub="이번 세션에서 실제로 연결하거나 작성한 자료입니다." />
-      <EmptyState title="최근 자료가 없습니다" message="로컬 폴더를 연결하거나 실제 파일을 선택하세요." onAction={onAction} />
+      {items.length ? (
+        <div className="card panel">
+          <div className="list" aria-label="최근 자료 목록">
+            {items.map((item) => (
+              <ItemListRow key={item.id} item={item} />
+            ))}
+          </div>
+          {hasNextPage && (
+            <button className="soft-btn" style={{ marginTop: 14 }} disabled={isFetchingNextPage} onClick={() => void fetchNextPage()}>
+              {isFetchingNextPage ? '불러오는 중…' : '더 보기'}
+            </button>
+          )}
+        </div>
+      ) : isLoading ? null : (
+        <EmptyState title="최근 자료가 없습니다" message="로컬 폴더를 연결하거나 실제 파일을 선택하세요." onAction={onAction} />
+      )}
     </Shell>
   )
 }

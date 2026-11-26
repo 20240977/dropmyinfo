@@ -2,7 +2,7 @@ import { useQuery } from '@tanstack/react-query'
 import { useSearchParams } from 'react-router-dom'
 import { api } from '../api/client'
 import { useOverview } from '../api/queries'
-import { FieldRow, PageHead, formatDate } from '../components/common'
+import { FieldRow, PageHead, formatBytes, formatDate } from '../components/common'
 import { useFileActions } from '../features/ingest/fileActions'
 import { Shell } from '../shell/Shell'
 
@@ -57,6 +57,26 @@ function SourceList() {
           </button>
         </div>
       ))}
+    </div>
+  )
+}
+
+type Storage = { data_root: string | null; original_count: number; original_bytes: number }
+
+// 데이터 루트 절대 경로와 보관 원본 (FR-OPS-001, LOC-006)
+function StorageInfo() {
+  const { data } = useQuery({ queryKey: ['system-storage'], queryFn: () => api<Storage>('/system/storage') })
+  return (
+    <div className="field-list">
+      <div>
+        <div className="field-label">
+          <span>데이터 루트</span>
+        </div>
+        <div className="field-value data-root-path" data-testid="data-root">
+          {data?.data_root ?? '확인 중'}
+        </div>
+      </div>
+      <FieldRow label="보관 원본" value={data ? `${data.original_count.toLocaleString()}개 · ${formatBytes(data.original_bytes)}` : '확인 중'} />
     </div>
   )
 }
@@ -137,6 +157,7 @@ function SettingsPanel({ tab }: { tab: string }) {
           DropMyInfo의 소스코드, Docker 데이터, 데이터베이스, 검색 색인과 내부 백업만 OneDrive 밖의 로컬 저장소에 둡니다. 사용자가 검색·복사·정리하는 자료
           위치에는 이 제한을 적용하지 않습니다.
         </p>
+        <StorageInfo />
       </div>
     </>
   )

@@ -56,3 +56,24 @@ async def gate_confirm(request: Request) -> dict[str, Any]:
     ctx = _ctx(request)
     ctx.gate_snapshot = await ctx.gate.confirm(ctx.clock())
     return _gate_json(ctx.gate_snapshot)
+
+
+@router.get("/system/storage")
+async def storage(request: Request) -> dict[str, Any]:
+    """설정 > 저장소: 데이터 루트 절대 경로(호스트 기준)와 보관 원본 수·용량 (FR-OPS-001, LOC-006)."""
+    from sqlalchemy import text
+
+    ctx: AppContext = request.app.state.ctx
+    settings = ctx.service("settings")
+    async with ctx.service("engine").connect() as conn:
+        row = (
+            await conn.execute(text("SELECT count(*) AS n, COALESCE(sum(size_bytes), 0) AS b FROM blobs"))
+        ).one()
+    root = settings.data_root_display or None
+    if root and len(root) > 2 and root[1] == ":":
+        root = root.replace("/", "\\")  # Windows 드라이브 경로는 사용자가 익숙한 형태로
+    return {
+        "data_root": root,
+        "original_count": int(row.n),
+        "original_bytes": int(row.b),
+    }

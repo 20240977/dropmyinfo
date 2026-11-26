@@ -51,9 +51,12 @@ async function shotPrototype(page: Page, route: string | null) {
 }
 
 async function shotApp(page: Page, path: string) {
+  // SSE(/api/v1/events)가 계속 열려 있어 networkidle은 오지 않는다 → 화면 수치(overview)를 받은 뒤 찍는다
+  const overview = page.waitForResponse((r) => r.url().includes('/api/v1/overview') && r.ok())
   await page.goto(path)
   await page.locator('.topbar').waitFor()
-  await page.waitForLoadState('networkidle')
+  await overview
+  await page.waitForTimeout(400)
   await settle(page)
   return page.screenshot({ fullPage: false })
 }

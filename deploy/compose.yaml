@@ -10,6 +10,7 @@ x-py: &py
   restart: unless-stopped
   environment: &py-env
     DMI_DATA_DIR: /data
+    DMI_DATA_ROOT_DISPLAY: ${DMI_DATA_ROOT}
     DMI_DB_HOST: postgres
     DMI_DB_NAME: dropmyinfo
     DMI_DB_USER: dropmyinfo

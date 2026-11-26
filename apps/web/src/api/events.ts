@@ -59,7 +59,10 @@ export function useServerEvents() {
             invalidate('overview')
             invalidate('items')
             invalidate('jobs')
-            if (payload.item_id) void qc.invalidateQueries({ queryKey: ['item', String(payload.item_id)] })
+            if (payload.item_id) {
+              const id = String(payload.item_id)
+              for (const k of ['item', 'item-content', 'item-history']) void qc.invalidateQueries({ queryKey: [k, id] })
+            }
           }
         })
       }
