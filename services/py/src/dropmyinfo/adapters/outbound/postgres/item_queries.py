@@ -345,3 +345,53 @@ class ItemContentQueries:
                 "char_count": sum(len(b["text"]) for b in blocks),
             },
         }
+
+
+class GraphQueries:
+    """지식 탐험 그래프 조회 (구현설계서 14.1): 군집별 전체 수와 최근 수정 순 상위 노드."""
+
+    def __init__(self, engine: AsyncEngine) -> None:
+        self._engine = engine
+
+    async def graph(self, cluster: str, per_cluster: int) -> dict[str, Any]:
+        from dropmyinfo.domain.graph import GraphNode, build_graph
+
+        async with self._engine.connect() as conn:
+            counts = {
+                r.format_cluster: int(r.n)
+                for r in await conn.execute(
+                    text(
+                        "SELECT format_cluster, count(*) AS n FROM items WHERE deleted_at IS NULL "
+                        "GROUP BY format_cluster"
+                    )
+                )
+            }
+            rows = await conn.execute(
+                text(
+                    "SELECT * FROM ("
+                    "  SELECT i.id, i.format_cluster, i.display_title, i.ext, i.item_kind, "
+                    "         v.original_name, v.relative_path, b.size_bytes, "
+                    "         COALESCE(v.source_modified_at, i.updated_at) AS modified_at, "
+                    "         row_number() OVER (PARTITION BY i.format_cluster "
+                    "           ORDER BY COALESCE(v.source_modified_at, i.updated_at) DESC, i.id DESC) AS rn "
+                    "  FROM items i JOIN item_versions v ON v.id = i.current_version_id "
+                    "  LEFT JOIN blobs b ON b.sha256 = v.blob_sha256 "
+                    "  WHERE i.deleted_at IS NULL AND (:c = 'all' OR i.format_cluster = :c)"
+                    ") t WHERE rn <= :n ORDER BY format_cluster, rn"
+                ),
+                {"c": cluster, "n": per_cluster},
+            )
+            nodes = [
+                GraphNode(
+                    id=str(r.id),
+                    cluster=r.format_cluster,
+                    title=r.display_title,
+                    ext=r.ext,
+                    relative_path=r.relative_path or r.original_name,
+                    kind_label=KIND_LABEL.get(r.item_kind, "실제 로컬 파일"),
+                    size_bytes=r.size_bytes or 0,
+                    modified_at=r.modified_at.isoformat() if r.modified_at else None,
+                )
+                for r in rows
+            ]
+        return build_graph(counts, nodes, cluster)

@@ -10,15 +10,6 @@ function useEmptyAction() {
   return (a: 'connect-folder' | 'pick-files') => (a === 'connect-folder' ? connectFolder() : pickFiles())
 }
 
-export function ExplorePage() {
-  const onAction = useEmptyAction()
-  return (
-    <Shell wide>
-      <EmptyState title="표시할 실제 자료가 없습니다" message="로컬 폴더를 연결하면 해당 파일만 2D·3D 구조에 표시됩니다." onAction={onAction} />
-    </Shell>
-  )
-}
-
 export function RecentPage() {
   const onAction = useEmptyAction()
   // SCR-RECENT-001: 수정·작성 시각 내림차순 단일 목록 (PRD UI-5.11)
@@ -52,12 +43,7 @@ export function TrashPage() {
   return (
     <Shell>
       <PageHead title="삭제함" sub="DropMyInfo는 PC의 실제 파일을 삭제하지 않습니다." />
-      <EmptyState
-        title="삭제된 자료가 없습니다"
-        message="안전을 위해 실제 PC 파일 삭제 기능을 제공하지 않습니다."
-        action="pick-files"
-        onAction={onAction}
-      />
+      <EmptyState title="삭제된 자료가 없습니다" message="안전을 위해 실제 PC 파일 삭제 기능을 제공하지 않습니다." action="pick-files" onAction={onAction} />
     </Shell>
   )
 }

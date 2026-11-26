@@ -1127,6 +1127,7 @@ item_score  = max(chunk_score) + 0.3 × second_best(chunk_score)
 
 - 프로토타입 `draw2D`의 SVG를 `ExploreMap2D.tsx`로 옮긴다. 군집 노드는 `tabIndex=0`, Enter·Space로 선택(FR-VIZ-007).
 - 3D와 2D는 같은 그래프 응답과 같은 선택 상태(`?cluster=&node=`)를 쓴다.
+- (Phase 31) 선택한 군집 둘레에 그 군집의 자료 노드(최근 수정 순 최대 30개)를 작게 그린다. 자료 노드도 Tab·Enter·Space로 고르고, 우측 상세의 `자료 상세 보기`로 원문까지 키보드만으로 간다. 접어 둔 자료 수는 하단 안내에 표시한다. 3D 버튼은 Phase 32 전까지 비활성.
 
 ---
 
