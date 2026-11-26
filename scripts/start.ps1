@@ -60,6 +60,11 @@ $envValues['DMI_DATA_ROOT'] = ConvertTo-DmiComposePath $root
 if (-not $envValues.Contains('DMI_VERSION')) { $envValues['DMI_VERSION'] = 'dev' }
 Write-DmiEnvFile -File $envFile -Values $envValues
 Write-Host "데이터 루트: $root (설치 ID $($install.installation_id))"
+if (-not (Test-Path (Join-Path $root 'models\multilingual-e5-base\manifest.json'))) {
+    # 의미 검색 모델이 없어도 앱과 키워드 검색은 동작한다. 모델은 한 번만 받으면 된다 (약 1.1GB).
+    Write-Host '의미 검색 모델이 없습니다. 키워드·파일명 검색만 동작합니다. 모델 받기:' -ForegroundColor Yellow
+    Write-Host "  uv run --no-project --with huggingface_hub==0.26.5 python scripts\fetch_models.py `"$root`"" -ForegroundColor Yellow
+}
 
 # 6. compose up
 $composeArgs = @('compose', '-f', $compose, '--env-file', $envFile, 'up', '-d')

@@ -19,6 +19,7 @@ x-py: &py
     DMI_WORKER_CONCURRENCY: ${DMI_WORKER_CONCURRENCY:-2}
     DMI_TIKA_URL: http://tika:9998
     DMI_OCR_URL: http://ocr:8100
+    DMI_EMBED_URL: http://embedding:8200
   volumes:
     - ${DMI_DATA_ROOT:?start.ps1로 실행하세요}/config:/data/config
     - ${DMI_DATA_ROOT}/originals:/data/originals
@@ -116,6 +117,21 @@ services:
       interval: 15s
       timeout: 6s
       retries: 10
+
+  embedding:
+    image: dropmyinfo-embedding:${DMI_VERSION:-dev}
+    build: { context: ../services/embedding }
+    restart: unless-stopped
+    networks: [backend]          # 내부 망만: 인터넷 차단, 모델은 미리 받은 파일만 읽는다
+    mem_limit: 2g
+    volumes:
+      - ${DMI_DATA_ROOT}/models:/models:ro
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request,sys; urllib.request.urlopen('http://127.0.0.1:8200/health', timeout=5); sys.exit(0)"]
+      interval: 20s
+      timeout: 6s
+      retries: 3
+      start_period: 30s
 
 networks:
   frontend: {}

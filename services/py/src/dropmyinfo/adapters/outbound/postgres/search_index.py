@@ -103,3 +103,43 @@ class PgSearchIndex:
             refresh_search_fields_sync(conn, item_id)
             conn.execute(text("UPDATE items SET updated_at = :now WHERE id = :i"), {"i": item_id, "now": now})
         return len(chunks)
+
+
+class PgEmbeddingStore:
+    """worker용: 현재 청크 중 이 모델 버전 임베딩이 없는 것만 돌려주고 저장한다 (멱등·이어하기)."""
+
+    def __init__(self, engine: Engine) -> None:
+        self._engine = engine
+
+    def pending_chunks(self, version_id: UUID, model_version: str) -> list[tuple[UUID, str]]:
+        with self._engine.connect() as conn:
+            rows = conn.execute(
+                text(
+                    """
+                    SELECT c.id, c.heading_path, c.text, i.display_title FROM chunks c JOIN items i ON i.id = c.item_id
+                    WHERE c.version_id = :v AND c.is_current AND NOT EXISTS (
+                      SELECT 1 FROM chunk_embeddings e WHERE e.chunk_id = c.id AND e.model_version = :m)
+                    ORDER BY c.ordinal
+                    """
+                ),
+                {"v": version_id, "m": model_version},
+            )
+            return [
+                (r.id, Chunk([], {}, r.heading_path, r.text).embedding_input(r.display_title)) for r in rows
+            ]
+
+    def save(self, model_version: str, pairs: list[tuple[UUID, list[float]]]) -> None:
+        if not pairs:
+            return
+        with self._engine.begin() as conn:
+            conn.execute(
+                text(
+                    "INSERT INTO chunk_embeddings (chunk_id, model_version, embedding) "
+                    "VALUES (:c, :m, CAST(:e AS vector)) ON CONFLICT (chunk_id, model_version) "
+                    "DO UPDATE SET embedding = EXCLUDED.embedding"
+                ),
+                [
+                    {"c": cid, "m": model_version, "e": "[" + ",".join(f"{x:.6f}" for x in vec) + "]"}
+                    for cid, vec in pairs
+                ],
+            )

@@ -22,6 +22,11 @@ from dropmyinfo.adapters.outbound.extractors.safety import UnsafeFile, check_fil
 from dropmyinfo.adapters.outbound.ocr.client import OcrClient, OcrUnavailable
 from dropmyinfo.adapters.outbound.secrets_client import SecretFetcher
 from dropmyinfo.application.ports.blob_store import BlobStore
+from dropmyinfo.application.ports.embedding import (
+    EmbeddingModelMissing,
+    EmbeddingProvider,
+    EmbeddingUnavailable,
+)
 from dropmyinfo.application.ports.pipeline import Outcome, StepContext, StepError, StepResult
 from dropmyinfo.domain.chunking import Chunk, chunk_blocks
 from dropmyinfo.domain.document import Block, NormalizedDocument
@@ -319,3 +324,61 @@ class IndexTextStep:
         chunks = chunk_blocks(self._blocks.load_blocks(job.version_id))
         count = self._index.replace_chunks(job.item_id, job.version_id, chunks, self._clock())
         return StepResult(Outcome.OK, {"chunks": count, "chars": sum(len(c.text) for c in chunks)})
+
+
+class EmbeddingStore(Protocol):
+    def pending_chunks(self, version_id: UUID, model_version: str) -> list[tuple[UUID, str]]: ...
+
+    def save(self, model_version: str, pairs: list[tuple[UUID, list[float]]]) -> None: ...
+
+
+EMBED_DIM = 768
+
+
+class EmbedStep:
+    """현재 청크를 배치(기본 32)로 임베딩해 chunk_embeddings에 model_version과 함께 저장한다.
+
+    서비스·모델이 없으면 EMBED_UNAVAILABLE(재시도 가능, 지수 백오프). 키워드 색인은 앞 단계에서 이미 끝나
+    있으므로 임베딩이 실패해도 키워드·파일명 검색은 계속 된다.
+    """
+
+    version = "embed@1"
+
+    def __init__(self, provider: EmbeddingProvider, store: EmbeddingStore, batch: int = 32) -> None:
+        self._provider = provider
+        self._store = store
+        self._batch = batch
+
+    def __call__(self, ctx: StepContext) -> StepResult:
+        try:
+            model = self._provider.model_version()
+        except EmbeddingModelMissing:
+            # 모델 미설치: 의미 검색 없이 끝낸다. 키워드·파일명 검색은 그대로 된다
+            return StepResult(Outcome.SKIP, warnings=("의미 검색 모델이 설치되지 않았습니다.",))
+        except EmbeddingUnavailable as exc:
+            raise StepError(
+                "EMBED_UNAVAILABLE",
+                "의미 검색 준비에 실패했습니다. 키워드 검색은 사용할 수 있습니다.",
+                retryable=True,
+            ) from exc
+        try:
+            pending = self._store.pending_chunks(ctx.job.version_id, model)
+            done = 0
+            for i in range(0, len(pending), self._batch):
+                part = pending[i : i + self._batch]
+                result = self._provider.embed([t for _, t in part], "passage")
+                if result.dim != EMBED_DIM or result.model_version != model:
+                    raise EmbeddingUnavailable(
+                        f"모델이 바뀌었습니다: {result.model_version} ({result.dim}차원)"
+                    )
+                self._store.save(model, [(cid, v) for (cid, _), v in zip(part, result.vectors, strict=True)])
+                done += len(part)
+        except EmbeddingUnavailable as exc:
+            raise StepError(
+                "EMBED_UNAVAILABLE",
+                "의미 검색 준비에 실패했습니다. 키워드 검색은 사용할 수 있습니다.",
+                retryable=True,
+            ) from exc
+        if not pending:
+            return StepResult(Outcome.SKIP)
+        return StepResult(Outcome.OK, {"embedded": done, "model_version": model})

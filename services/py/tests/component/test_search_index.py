@@ -155,3 +155,29 @@ def test_item_search_fields_cover_title_filename_path_tags_notes(eng: Any) -> No
     with eng.connect() as c:
         r = c.execute(text("SELECT title_norm, path_norm FROM item_search_fields")).one()
     assert r.title_norm == "과제 보고서" and r.path_norm == "학교/네트워크/과제 보고서.txt"
+
+
+def test_embeddings_saved_per_model_version_and_nearest_neighbor(eng: Any) -> None:
+    from dropmyinfo.adapters.outbound.postgres.search_index import PgEmbeddingStore
+
+    item, v1 = make_item(eng)
+    index(eng, item, v1, ["소켓 서버 구현"])
+    store = PgEmbeddingStore(eng)
+    pending = store.pending_chunks(v1, "e5@1")
+    assert len(pending) == 1
+    assert pending[0][1].startswith("passage: 과제 보고서")
+    vec = [0.0] * 768
+    vec[0] = 1.0
+    store.save("e5@1", [(pending[0][0], vec)])
+    assert store.pending_chunks(v1, "e5@1") == []
+    assert len(store.pending_chunks(v1, "e5@2")) == 1  # 모델이 바뀌면 다시 만든다
+    with eng.connect() as c:
+        q = "[" + ",".join(["1"] + ["0"] * 767) + "]"
+        nearest = c.execute(
+            text(
+                "SELECT chunk_id, 1 - (embedding <=> CAST(:q AS vector)) AS sim FROM chunk_embeddings "
+                "WHERE model_version = 'e5@1' ORDER BY embedding <=> CAST(:q AS vector) LIMIT 1"
+            ),
+            {"q": q},
+        ).one()
+    assert nearest.chunk_id == pending[0][0] and nearest.sim > 0.99
