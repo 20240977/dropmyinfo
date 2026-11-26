@@ -67,7 +67,9 @@ class XlsxExtractor:
     def extract(self, src: Source) -> NormalizedDocument:
         try:
             # 병합 셀 정보가 필요하므로 read_only를 쓰지 않는다. 값은 수식 결과(data_only)
-            wb = openpyxl.load_workbook(str(src.path), data_only=True, read_only=False)
+            # 보관 원본 경로에는 확장자가 없다 → 경로 대신 파일 객체로 넘겨 openpyxl의 확장자 검사를 피한다
+            with src.path.open("rb") as fh:
+                wb = openpyxl.load_workbook(fh, data_only=True, read_only=False)
         except InvalidFileException as exc:
             raise ExtractionError("EXTRACT_CORRUPTED", "Excel 파일 형식이 올바르지 않습니다.") from exc
         except zipfile.BadZipFile as exc:

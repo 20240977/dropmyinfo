@@ -52,6 +52,25 @@ def test_xlsx_sheets_ranges_and_merged_cells(tmp_path: Path) -> None:
     assert doc.metadata["sheet_names"] == ["과제", "통계"]
 
 
+def test_xlsx_from_extensionless_blob_path(tmp_path: Path) -> None:
+    """보관 원본은 sha256 이름이라 확장자가 없다 (Phase 16 실서비스에서 발견한 회귀)."""
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    assert ws is not None
+    ws.append(["a", "b"])
+    ws.append([1, 2])
+    p = tmp_path / ("e" * 64)
+    wb.save(tmp_path / "x.xlsx")
+    (tmp_path / "x.xlsx").rename(p)
+    s = Source(path=p, mime="", ext="XLSX", filename="x.xlsx")
+    assert XlsxExtractor().extract(s).blocks[0].text == "a | b\n1 | 2"
+    pr = Presentation()
+    pr.slides.add_slide(pr.slide_layouts[5]).shapes.title.text = "t"
+    pp = tmp_path / ("f" * 64)
+    pr.save(str(pp))
+    assert PptxExtractor().extract(Source(path=pp, mime="", ext="PPTX", filename="x.pptx")).blocks
+
+
 def test_csv_encodings_and_delimiters(tmp_path: Path) -> None:
     p = tmp_path / "점수.csv"
     p.write_bytes("이름;점수\n홍길동;90\n".encode("cp949"))

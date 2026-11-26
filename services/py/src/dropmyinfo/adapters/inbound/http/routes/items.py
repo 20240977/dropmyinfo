@@ -12,6 +12,7 @@ from sqlalchemy import text
 
 from dropmyinfo.adapters.inbound.http.errors import ApiError
 from dropmyinfo.adapters.outbound.postgres.job_commands import JobCommandError
+from dropmyinfo.domain.viewer import original_delivery
 
 router = APIRouter(prefix="/api/v1")
 
@@ -65,6 +66,38 @@ async def get_item(request: Request, item_id: UUID) -> dict[str, Any]:
         raise ApiError(404, "NOT_FOUND", "자료를 찾을 수 없습니다.")
     result: dict[str, Any] = item
     return result
+
+
+@router.get("/items/{item_id}/content")
+async def item_content(request: Request, item_id: UUID) -> dict[str, Any]:
+    """뷰어용 본문 블록: 블록마다 사용자에게 보이는 위치(PDF 4쪽, Sheet1!B12:D18 등)를 함께 준다."""
+    result: dict[str, Any] | None = await request.app.state.ctx.service("item_content").content(item_id)
+    if result is None:
+        raise ApiError(404, "NOT_FOUND", "자료를 찾을 수 없습니다.")
+    return result
+
+
+@router.get("/items/{item_id}/original")
+async def item_original(request: Request, item_id: UUID, download: int = 0) -> FileResponse:
+    """보관 원본. PDF·이미지·텍스트만 inline, 나머지는 내려받기로만 준다 (NFR-SEC-008)."""
+    ctx = request.app.state.ctx
+    ref = await ctx.service("item_content").original_ref(item_id)
+    path = ctx.service("blobs").path_of(ref["sha256"]) if ref and ref["sha256"] else None
+    if ref is None or path is None or not path.is_file():
+        raise ApiError(404, "NOT_FOUND", "원본을 찾을 수 없습니다.")
+    ext = "URL" if ref["item_kind"] == "url" else ref["ext"]
+    name = ref["original_name"] if ref["item_kind"] != "url" else "url.txt"
+    d = original_delivery(ext, name, bool(download))
+    return FileResponse(
+        path,
+        media_type=d.media_type,
+        headers={
+            "Content-Disposition": d.content_disposition,
+            "X-Content-Type-Options": "nosniff",
+            "Content-Security-Policy": "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; sandbox",
+            "Cache-Control": "private, no-store",
+        },
+    )
 
 
 @router.get("/items/{item_id}/thumbnail")

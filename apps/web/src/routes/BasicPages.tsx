@@ -92,12 +92,3 @@ export function TrashPage() {
     </Shell>
   )
 }
-
-export function ItemPage() {
-  const onAction = useEmptyAction()
-  return (
-    <Shell wide>
-      <EmptyState title="열 자료가 없습니다" message="실제 로컬 폴더를 연결하거나 파일을 선택하세요." onAction={onAction} />
-    </Shell>
-  )
-}

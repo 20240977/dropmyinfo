@@ -11,6 +11,7 @@ from uuid import UUID
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
 
+from dropmyinfo.domain.document import location_label
 from dropmyinfo.domain.states import (
     UI_STEP_LABELS,
     AiState,
@@ -20,6 +21,7 @@ from dropmyinfo.domain.states import (
     ui_step,
     user_status,
 )
+from dropmyinfo.domain.viewer import original_delivery, viewer_kind
 
 KIND_LABEL = {
     "file": "실제 로컬 파일",
@@ -248,4 +250,98 @@ class ItemQueries:
                 "total": total,
             },
             "jobs": jobs,
+        }
+
+
+MAX_BLOCKS = 20000
+
+
+class ItemContentQueries:
+    """자료 상세 뷰어용 본문 블록과 원본 위치 (구현설계서 15.2)."""
+
+    def __init__(self, engine: AsyncEngine) -> None:
+        self._engine = engine
+
+    async def original_ref(self, item_id: UUID) -> dict[str, Any] | None:
+        async with self._engine.connect() as conn:
+            r = (
+                await conn.execute(
+                    text(
+                        "SELECT i.ext, i.item_kind, v.original_name, v.blob_sha256 FROM items i "
+                        "JOIN item_versions v ON v.id = i.current_version_id WHERE i.id = :id"
+                    ),
+                    {"id": item_id},
+                )
+            ).first()
+        if r is None:
+            return None
+        return {
+            "ext": r.ext,
+            "item_kind": r.item_kind,
+            "original_name": r.original_name,
+            "sha256": r.blob_sha256,
+        }
+
+    async def content(self, item_id: UUID) -> dict[str, Any] | None:
+        async with self._engine.connect() as conn:
+            head = (
+                await conn.execute(
+                    text(
+                        "SELECT i.ext, i.item_kind, i.current_version_id, v.version_no, v.original_name "
+                        "FROM items i JOIN item_versions v ON v.id = i.current_version_id WHERE i.id = :id"
+                    ),
+                    {"id": item_id},
+                )
+            ).first()
+            if head is None:
+                return None
+            rows = list(
+                await conn.execute(
+                    text(
+                        "SELECT id, block_type, text, location, extra FROM content_blocks "
+                        "WHERE version_id = :v ORDER BY ordinal LIMIT :n"
+                    ),
+                    {"v": head.current_version_id, "n": MAX_BLOCKS + 1},
+                )
+            )
+        truncated = len(rows) > MAX_BLOCKS
+        rows = rows[:MAX_BLOCKS]
+        blocks = []
+        pages: set[int] = set()
+        sheets: list[str] = []
+        slides: set[int] = set()
+        for r in rows:
+            loc = dict(r.location)
+            if loc.get("type") == "pdf_page" and isinstance(loc.get("page"), int):
+                pages.add(loc["page"])
+            if loc.get("type") == "sheet_range" and loc.get("sheet") not in sheets:
+                sheets.append(str(loc.get("sheet")))
+            if loc.get("type") == "slide" and isinstance(loc.get("slide"), int):
+                slides.add(loc["slide"])
+            blocks.append(
+                {
+                    "id": str(r.id),
+                    "type": r.block_type,
+                    "text": r.text,
+                    "location": loc,
+                    "label": location_label(loc),
+                    "extra": dict(r.extra) if r.extra else None,
+                }
+            )
+        kind = viewer_kind(head.ext, head.item_kind)
+        return {
+            "item_id": str(item_id),
+            "version_id": str(head.current_version_id),
+            "version_no": head.version_no,
+            "viewer": kind.value,
+            "original_inline": original_delivery(head.ext, head.original_name, False).inline,
+            "blocks": blocks,
+            "truncated": truncated,
+            "metadata": {
+                "page_count": max(pages) if pages else None,
+                "sheets": sheets,
+                "slide_count": max(slides) if slides else None,
+                "block_count": len(blocks),
+                "char_count": sum(len(b["text"]) for b in blocks),
+            },
         }

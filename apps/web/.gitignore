@@ -22,3 +22,6 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+
+# pdf.js 자산 (빌드 때 복사)
+public/pdfjs

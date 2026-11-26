@@ -314,3 +314,42 @@ async def test_url_saved_once_and_rejects_non_http(env: Env) -> None:
     assert await env.scalar("SELECT count(*) FROM items") == 1
     bad = await env.client.post("/api/v1/ingest/url", json={"url": "file:///C:/Windows/win.ini"}, headers=H)
     assert bad.status_code == 422 and bad.json()["code"] == "URL_INVALID"
+
+
+async def test_item_content_and_original(env: Env, tmp_path: Path) -> None:
+    from dropmyinfo.adapters.inbound.http.routes import items
+    from dropmyinfo.adapters.outbound.postgres.item_queries import ItemContentQueries
+
+    ctx = env.client._transport.app.state.ctx  # type: ignore[attr-defined]
+    ctx.services["item_content"] = ItemContentQueries(env.engine)
+    ctx.services["blobs"] = FileSystemBlobStore(env.data)
+    env.client._transport.app.include_router(items.router)  # type: ignore[attr-defined]
+
+    data = b"%PDF-1.4\n% fake\n"
+    r = await upload(env, data, "보고서.pdf", relative_path="과제/보고서.pdf")
+    item_id = r.json()["item_id"]
+    version_id = await env.scalar("SELECT current_version_id FROM items WHERE id = :i", i=item_id)
+    async with env.engine.begin() as conn:
+        await conn.execute(
+            text(
+                "INSERT INTO content_blocks (id, version_id, processor_version, ordinal, block_type, location, text) "
+                "VALUES (gen_random_uuid(), :v, 'normalize@1', 0, 'paragraph', "
+                "CAST(:loc AS jsonb), '넷째 쪽 본문')"
+            ),
+            {"v": version_id, "loc": '{"type": "pdf_page", "page": 4}'},
+        )
+    c = (await env.client.get(f"/api/v1/items/{item_id}/content")).json()
+    assert c["viewer"] == "pdf" and c["original_inline"] is True
+    assert c["blocks"][0]["label"] == "PDF 4쪽"
+    assert c["metadata"]["page_count"] == 4
+
+    o = await env.client.get(f"/api/v1/items/{item_id}/original")
+    assert o.status_code == 200 and o.content == data
+    assert o.headers["content-type"] == "application/pdf"
+    assert o.headers["x-content-type-options"] == "nosniff"
+    assert o.headers["content-disposition"].startswith("inline")
+    d = await env.client.get(f"/api/v1/items/{item_id}/original?download=1")
+    assert d.headers["content-disposition"].startswith("attachment")
+    assert (
+        await env.client.get("/api/v1/items/00000000-0000-0000-0000-000000000000/content")
+    ).status_code == 404
