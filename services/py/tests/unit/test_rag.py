@@ -6,7 +6,7 @@ import asyncio
 from datetime import UTC, datetime
 from types import SimpleNamespace
 from typing import Any
-from uuid import UUID, uuid4
+from uuid import UUID, uuid4, uuid5
 
 import pytest
 
@@ -55,7 +55,9 @@ class Repo:
     async def chunk_texts(self, ids: list[str]) -> dict[str, str]:
         return {i: f"본문 {i}" for i in ids}
 
-    async def create(self, h: str, scope: dict[str, Any], state: str, ev: list[UUID], now: datetime) -> UUID:
+    async def create(
+        self, h: str, scope: dict[str, Any], state: str, ev: list[UUID], now: datetime, **kw: Any
+    ) -> UUID:
         self.created.append((state, ev))
         return uuid4()
 
@@ -210,3 +212,125 @@ def test_content_words_drop_particles_and_question_words() -> None:
     ]
     assert content_words("장학금 신청 마감은 언제야?") == ["장학금", "신청", "마감"]
     assert content_words("소켓 서버") == ["소켓", "서버"]
+
+
+# ── 비교·메모 저장 (Phase 30) ────────────────────────────────
+
+
+class CompareRepo(Repo):
+    def __init__(self, items: dict[str, int]) -> None:
+        super().__init__()
+        self.items = items  # item_id → 조각 수
+        self.row: dict[str, Any] | None = None
+        self.note: UUID | None = None
+
+    async def item_chunks(self, ids: list[str], per_item: int) -> list[dict[str, Any]]:
+        return [
+            {
+                "chunk_id": str(uuid5(UUID(i), str(n))),
+                "item_id": i,
+                "title": f"자료{i[:4]}",
+                "ext": "PDF",
+                "location": {"type": "pdf_page", "page": n + 1},
+                "location_label": f"PDF {n + 1}쪽",
+                "block_id": None,
+                "snippet": "s",
+            }
+            for i in ids
+            for n in range(min(per_item, self.items.get(i, 0)))
+        ]
+
+    async def chunk_texts(self, ids: list[str]) -> dict[str, str]:
+        return {i: f"본문 {i}" for i in ids}
+
+    async def get(self, answer_id: UUID) -> dict[str, Any] | None:
+        return self.row
+
+    async def set_note(self, answer_id: UUID, note_item_id: UUID) -> None:
+        self.note = note_item_id
+
+
+def test_compare_balances_items_and_cites_per_item() -> None:
+    a, b = str(uuid4()), str(uuid4())
+    repo = CompareRepo({a: 20, b: 20})
+    ai = Ai(
+        [
+            (
+                "done",
+                {
+                    "text": "## 공통점\n둘 다 마감이 있다 [c1][c2].\n## 차이점\nA는 3일 [c1], B는 [c42].",
+                    "model": "gpt",
+                },
+            )
+        ]
+    )
+
+    async def search(q: str, scope: dict[str, Any]) -> Any:
+        raise AssertionError("관점이 없으면 검색하지 않는다")
+
+    s = AnswerService(search, repo, ai, AiService(ai, GuardRepo(), lambda: NOW), lambda: NOW)  # type: ignore[arg-type]
+    prep = asyncio.run(s.prepare_compare([UUID(a), UUID(b)], None))
+    owners = [e["item_id"] for e in prep.evidence]
+    assert len(prep.evidence) == MAX_EVIDENCE and owners.count(a) == owners.count(b) == 6
+    assert owners[:2] == [a, b]  # 번갈아 고른다
+    events = asyncio.run(collect(s.compare([UUID(a), UUID(b)], None, confirmed=True)))
+    done = events[-1][1]
+    assert done["kind"] == "compare" and done["removed_citations"] == 1
+    assert done["by_item"] == {a: ["c1"], b: ["c2"]} and done["uncited_items"] == []
+
+
+def test_compare_needs_two_to_five_items_with_text() -> None:
+    a, b = str(uuid4()), str(uuid4())
+    s = AnswerService(None, CompareRepo({a: 3, b: 0}), Ai([]), None, lambda: NOW)  # type: ignore[arg-type]
+    with pytest.raises(AiError):
+        asyncio.run(s.prepare_compare([UUID(a)], None))
+    assert asyncio.run(
+        s.prepare_compare([UUID(a), UUID(b)], None)
+    ).no_evidence  # 한쪽에 본문이 없으면 비교하지 않는다
+
+
+def test_save_as_note_includes_sources_and_is_idempotent() -> None:
+    from dropmyinfo.application.answer_service import note_body
+
+    iid = str(uuid4())
+    repo = CompareRepo({})
+    repo.row = {
+        "id": "x",
+        "kind": "ask",
+        "question": "마감은?",
+        "state": "done",
+        "markdown": "12월 3일 [c1]",
+        "model": "gpt-5",
+        "created_at": NOW,
+        "note_item_id": None,
+        "evidence": [
+            {
+                "label": "c1",
+                "item_id": iid,
+                "title": "과제",
+                "location": {"type": "pdf_page", "page": 4},
+                "location_label": "PDF 4쪽",
+                "block_id": None,
+            }
+        ],
+    }
+    made: list[tuple[str | None, str, list[str]]] = []
+    note_id = str(uuid4())
+
+    async def create_note(title: str | None, body: str, tags: list[str]) -> dict[str, Any]:
+        made.append((title, body, tags))
+        return {"item_id": note_id}
+
+    s = AnswerService(None, repo, Ai([]), None, lambda: NOW, create_note)  # type: ignore[arg-type]
+    r = asyncio.run(s.save_as_note(uuid4()))
+    assert r == {"item_id": note_id, "created": True} and repo.note == UUID(note_id)
+    title, body, tags = made[0]
+    assert title == "마감은?" and tags == ["AI 답변"]
+    assert f"- [c1] 과제 · PDF 4쪽 — /items/{iid}?page=4" in body and "gpt-5 · 2026-11-26" in body
+    assert body == note_body(repo.row)
+    repo.row["note_item_id"] = note_id
+    assert asyncio.run(s.save_as_note(uuid4()))["created"] is False and len(made) == 1
+    repo.row["state"] = "failed"
+    repo.row["note_item_id"] = None
+    with pytest.raises(AiError):
+        asyncio.run(s.save_as_note(uuid4()))

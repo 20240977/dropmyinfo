@@ -172,7 +172,54 @@ async def ask_prepare(request: Request, body: AskIn) -> dict[str, Any]:
 async def ask(request: Request, body: AskIn) -> StreamingResponse:
     """SSE: answer.started → answer.delta… → answer.completed (또는 answer.no_evidence·answer.error)."""
     ctx = request.app.state.ctx
-    stream = ctx.service("answers").ask(body.question, body.scope_dict(), body.confirmed)
+    return await _sse(ctx.service("answers").ask(body.question, body.scope_dict(), body.confirmed))
+
+
+# --- 자료 비교·답변 상세·메모 저장 (Phase 30) ---
+
+
+class CompareIn(BaseModel):
+    item_ids: list[UUID] = Field(min_length=2, max_length=5)
+    focus: str | None = Field(default=None, max_length=500)
+    confirmed: bool = False
+
+
+@router.post("/compare/prepare")
+async def compare_prepare(request: Request, body: CompareIn) -> dict[str, Any]:
+    """비교 전 근거 확정과 전송 범위 미리보기 (FR-RAG-005). 생성 요청은 하지 않는다."""
+    prep = await _ai(request.app.state.ctx.service("answers").prepare_compare(body.item_ids, body.focus))
+    return {
+        "evidence": prep.evidence,
+        "item_ids": [str(i) for i in prep.item_ids],
+        "chunk_ids": [str(c) for c in prep.chunk_ids],
+        "no_evidence": prep.no_evidence,
+    }
+
+
+@router.post("/compare")
+async def compare(request: Request, body: CompareIn) -> StreamingResponse:
+    """SSE: 이벤트는 /ask와 같다. answer.completed에 자료별 인용(by_item)이 붙는다."""
+    ctx = request.app.state.ctx
+    return await _sse(ctx.service("answers").compare(body.item_ids, body.focus, body.confirmed))
+
+
+@router.get("/answers/{answer_id}")
+async def answer_detail(request: Request, answer_id: UUID) -> dict[str, Any]:
+    """답변 상세: 질문·답변·근거·모델 표시명·생성 시각 (FR-RAG-007)."""
+    row: dict[str, Any] = await _ai(request.app.state.ctx.service("answers").get(answer_id))
+    created = row.get("created_at")
+    return {**row, "created_at": created.isoformat() if created else None}
+
+
+@router.post("/answers/{answer_id}/save-as-note")
+async def answer_save_note(request: Request, answer_id: UUID) -> dict[str, Any]:
+    """답변을 출처 링크와 함께 메모로 저장한다 (FR-RAG-006). 같은 답변은 메모 하나만 만든다."""
+    ctx = request.app.state.ctx
+    result: dict[str, Any] = await _ai(ctx.service("answers").save_as_note(answer_id))
+    return result
+
+
+async def _sse(stream: Any) -> StreamingResponse:
     try:
         first = await stream.__anext__()  # 시작 전 오류(동의·민감·미연결)는 HTTP 오류로
     except AiError as exc:

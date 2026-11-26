@@ -25,12 +25,16 @@ function ResultCard({
   terms,
   selected,
   onSelect,
+  picked,
+  onPick,
 }: {
   item: SearchItem
   q: string
   terms: string
   selected: boolean
   onSelect: () => void
+  picked: boolean
+  onPick: () => void
 }) {
   const first = item.matches[0]
   return (
@@ -58,7 +62,13 @@ function ResultCard({
             <span>{formatDate(item.saved_at)}</span>
           </div>
         </div>
-        <StateBadge item={item} />
+        <div className="result-actions">
+          <label className="compare-pick" onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()}>
+            <input type="checkbox" className="check" checked={picked} onChange={onPick} aria-label={`${item.display_title} 비교에 넣기`} />
+            비교
+          </label>
+          <StateBadge item={item} />
+        </div>
       </div>
       <p className="snippet">
         <Highlight text={first?.snippet || item.summary || item.relative_path} q={terms} />
@@ -137,7 +147,9 @@ function Preview({ item, q, terms }: { item: SearchItem; q: string; terms: strin
 export function SearchPage() {
   const [params, setParams] = useSearchParams()
   const q = (params.get('q') ?? '').trim()
-  const mode = params.get('mode') === 'answer' ? 'answer' : 'results'
+  const rawMode = params.get('mode')
+  const mode = rawMode === 'answer' || rawMode === 'compare' ? rawMode : 'results'
+  const picked = (params.get('cmp') ?? '').split(',').filter(Boolean)
   const clusters = (params.get('cluster') ?? '').split(',').filter(Boolean)
   const selectedId = params.get('sel')
   const { overview } = useOverview()
@@ -160,6 +172,12 @@ export function SearchPage() {
       else next.set(k, v)
     }
     setParams(next, { replace })
+  }
+  const togglePick = (id: string) => {
+    const set = new Set(picked)
+    if (set.has(id)) set.delete(id)
+    else if (set.size < 5) set.add(id)
+    update({ cmp: [...set].join(',') }, true)
   }
   const toggleCluster = (c: string) => {
     const set = new Set(clusters)
@@ -188,6 +206,16 @@ export function SearchPage() {
           <button role="tab" aria-selected={mode === 'answer'} className={`filter-tab ${mode === 'answer' ? 'active' : ''}`} onClick={() => update({ mode: 'answer' })}>
             AI로 질문
           </button>
+          {picked.length >= 2 && (
+            <button
+              role="tab"
+              aria-selected={mode === 'compare'}
+              className={`filter-tab ${mode === 'compare' ? 'active' : ''}`}
+              onClick={() => update({ mode: 'compare' })}
+            >
+              자료 비교 {picked.length}
+            </button>
+          )}
         </div>
       }
     />
@@ -195,20 +223,31 @@ export function SearchPage() {
 
   let body
   const itemScope = params.get('item')
-  const askScope = itemScope
-    ? { scope: 'item', item_ids: [itemScope] }
-    : clusters.length
-      ? { scope: 'filter', cluster: clusters }
-      : { scope: 'all' }
-  if (mode === 'answer')
+  const askScope = itemScope ? { scope: 'item', item_ids: [itemScope] } : clusters.length ? { scope: 'filter', cluster: clusters } : { scope: 'all' }
+  if (mode === 'compare')
+    body =
+      picked.length >= 2 ? (
+        <AskPanel q={q} scope={{ scope: 'all' }} compare={{ itemIds: picked }} onShowResults={() => update({ mode: null })} />
+      ) : (
+        <EmptyState title="비교할 자료를 고르세요" message="검색 결과에서 '비교'를 눌러 자료를 2~5개 고르면 공통점과 차이점을 정리합니다." onAction={onAction} />
+      )
+  else if (mode === 'answer')
     body = overview.item_count ? (
       <AskPanel q={q} scope={askScope} onShowResults={() => update({ mode: null })} />
     ) : (
       <EmptyState title="답변 근거가 없습니다" message="실제 자료를 연결하고 검색 결과를 확보한 뒤 질문하세요." onAction={onAction} />
     )
-  else if (!overview.item_count) body = <EmptyState title="검색할 실제 자료가 없습니다" message="먼저 PC의 로컬 폴더를 연결하거나 파일을 선택하세요." onAction={onAction} />
+  else if (!overview.item_count)
+    body = <EmptyState title="검색할 실제 자료가 없습니다" message="먼저 PC의 로컬 폴더를 연결하거나 파일을 선택하세요." onAction={onAction} />
   else if (!q)
-    body = <EmptyState title="검색어 또는 명령을 입력하세요" message="연결된 실제 파일의 이름, 경로와 읽을 수 있는 텍스트 내용만 검색합니다." action="pick-files" onAction={onAction} />
+    body = (
+      <EmptyState
+        title="검색어 또는 명령을 입력하세요"
+        message="연결된 실제 파일의 이름, 경로와 읽을 수 있는 텍스트 내용만 검색합니다."
+        action="pick-files"
+        onAction={onAction}
+      />
+    )
   else if (isError) body = <EmptyState title="검색하지 못했습니다" message="잠시 후 다시 시도하세요. 원본 자료에는 영향이 없습니다." onAction={onAction} />
   else if (data && !items.length && !clusters.length)
     body = <EmptyState title="일치하는 실제 자료가 없습니다" message="다른 검색어를 입력하거나 자료 폴더를 추가로 연결하세요." onAction={onAction} />
@@ -241,6 +280,20 @@ export function SearchPage() {
               비슷한 뜻 검색을 아직 쓸 수 없어 단어·파일명이 일치하는 자료만 보여 줍니다.
             </div>
           )}
+          {picked.length > 0 && (
+            <div className="setup-note compare-bar" role="status">
+              비교할 자료 {picked.length}개를 골랐습니다
+              {picked.length < 2 ? ' (2개 이상 고르세요)' : ''}.{' '}
+              {picked.length >= 2 && (
+                <button className="primary-btn" onClick={() => update({ mode: 'compare' })}>
+                  선택한 자료 비교
+                </button>
+              )}{' '}
+              <button className="text-link" onClick={() => update({ cmp: null }, true)}>
+                선택 해제
+              </button>
+            </div>
+          )}
           {items.length ? (
             items.map((item) => (
               <ResultCard
@@ -250,6 +303,8 @@ export function SearchPage() {
                 terms={terms}
                 selected={item.id === selected?.id}
                 onSelect={() => update({ sel: item.id }, true)}
+                picked={picked.includes(item.id)}
+                onPick={() => togglePick(item.id)}
               />
             ))
           ) : (

@@ -17,7 +17,7 @@ from uuid import UUID
 
 from dropmyinfo.application.ports.ai import AiError, GenerativeAI
 
-Purpose = Literal["question", "background_analysis", "reanalysis"]
+Purpose = Literal["question", "compare", "background_analysis", "reanalysis"]
 
 DEFAULT_SETTINGS: dict[str, bool] = {"background_analysis": False, "confirm_each_question": True}
 USAGE_URL = "https://chatgpt.com/settings/usage"

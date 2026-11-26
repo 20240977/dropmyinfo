@@ -72,6 +72,7 @@ def build_context(settings: Settings, job_queue: JobQueue | None = None) -> AppC
         read_internal_token(settings.config_dir),
     )
     ai_service = AiService(bridge, PgAiRepository(engine), utc_now)
+    capture = CaptureService(ingest_repo, blobs, queue, utc_now)
     uploads = UploadService(
         ingest_repo,
         blobs,
@@ -93,7 +94,7 @@ def build_context(settings: Settings, job_queue: JobQueue | None = None) -> AppC
             "blobs": blobs,
             "ingest_repo": ingest_repo,
             "uploads": uploads,
-            "capture": CaptureService(ingest_repo, blobs, queue, utc_now),
+            "capture": capture,
             "job_queue": queue,
             "redis_url": settings.redis_url,
             "job_secrets": JobSecrets(),
@@ -104,7 +105,9 @@ def build_context(settings: Settings, job_queue: JobQueue | None = None) -> AppC
             "ai": ai_service,
             "analysis": PgAnalysisQueries(engine),
             "search": search_engine,
-            "answers": AnswerService(ask_search, PgAnswerRepository(engine), bridge, ai_service, utc_now),
+            "answers": AnswerService(
+                ask_search, PgAnswerRepository(engine), bridge, ai_service, utc_now, capture.create_note
+            ),
             "job_commands": PgJobCommands(engine, queue),
             "internal_token": read_internal_token(settings.config_dir),
         },

@@ -13,6 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 from dropmyinfo.adapters.outbound.postgres.ingest_repo import add_event
 from dropmyinfo.adapters.outbound.postgres.item_edits import add_revision
 from dropmyinfo.application.ai_service import SendPreview
+from dropmyinfo.domain.document import location_label
 
 PREFIX = "ai."
 
@@ -239,15 +240,57 @@ class PgAnswerRepository:
             )
             return {str(r.id): r.text for r in rows}
 
+    async def item_chunks(self, item_ids: list[str], per_item: int) -> list[dict[str, Any]]:
+        """비교용: 자료마다 현재 버전의 앞부분 조각 per_item개 (삭제한 자료 제외)."""
+        if not item_ids:
+            return []
+        async with self._engine.connect() as conn:
+            rows = await conn.execute(
+                text(
+                    "SELECT c.id, c.item_id, c.block_ids, c.location, left(c.text, 240) AS snippet, "
+                    "i.display_title, i.ext FROM items i "
+                    "CROSS JOIN LATERAL (SELECT * FROM chunks c WHERE c.item_id = i.id AND c.is_current "
+                    "  ORDER BY c.ordinal, c.id LIMIT :n) c "
+                    "WHERE i.id = ANY(CAST(:ids AS uuid[])) AND i.deleted_at IS NULL"
+                ),
+                {"ids": item_ids, "n": per_item},
+            )
+            out = []
+            for r in rows:
+                loc = dict(r.location)
+                out.append(
+                    {
+                        "chunk_id": str(r.id),
+                        "item_id": str(r.item_id),
+                        "title": r.display_title,
+                        "ext": r.ext,
+                        "location": loc,
+                        "location_label": location_label(loc),
+                        "block_id": str(r.block_ids[0]) if r.block_ids else None,
+                        "snippet": r.snippet,
+                    }
+                )
+            return out
+
     async def create(
-        self, query_hash: str, scope: dict[str, Any], state: str, evidence: list[UUID], now: datetime
+        self,
+        query_hash: str,
+        scope: dict[str, Any],
+        state: str,
+        evidence: list[UUID],
+        now: datetime,
+        *,
+        kind: str = "ask",
+        question: str | None = None,
+        cards: list[dict[str, Any]] | None = None,
     ) -> UUID:
         answer_id = uuid4()
         async with self._engine.begin() as conn:
             await conn.execute(
                 text(
-                    "INSERT INTO answers (id, query_hash, scope, state, evidence_chunk_ids, created_at) "
-                    "VALUES (:id, :h, CAST(:s AS jsonb), :st, :ev, :now)"
+                    "INSERT INTO answers (id, query_hash, scope, state, evidence_chunk_ids, created_at, "
+                    "kind, question, evidence) "
+                    "VALUES (:id, :h, CAST(:s AS jsonb), :st, :ev, :now, :k, :q, CAST(:cards AS jsonb))"
                 ),
                 {
                     "id": answer_id,
@@ -256,9 +299,47 @@ class PgAnswerRepository:
                     "st": state,
                     "ev": evidence,
                     "now": now,
+                    "k": kind,
+                    "q": question,
+                    "cards": json.dumps(cards, ensure_ascii=False, default=str)
+                    if cards is not None
+                    else None,
                 },
             )
         return answer_id
+
+    async def get(self, answer_id: UUID) -> dict[str, Any] | None:
+        async with self._engine.connect() as conn:
+            r = (
+                await conn.execute(
+                    text(
+                        "SELECT id, kind, question, state, answer_markdown, citations, model_display_name, "
+                        "created_at, evidence, note_item_id FROM answers WHERE id = :id"
+                    ),
+                    {"id": answer_id},
+                )
+            ).first()
+        if r is None:
+            return None
+        return {
+            "id": str(r.id),
+            "kind": r.kind,
+            "question": r.question,
+            "state": r.state,
+            "markdown": r.answer_markdown,
+            "citations": r.citations or {},
+            "model": r.model_display_name,
+            "created_at": r.created_at,
+            "evidence": r.evidence or [],
+            "note_item_id": str(r.note_item_id) if r.note_item_id else None,
+        }
+
+    async def set_note(self, answer_id: UUID, note_item_id: UUID) -> None:
+        async with self._engine.begin() as conn:
+            await conn.execute(
+                text("UPDATE answers SET note_item_id = :n WHERE id = :id"),
+                {"n": note_item_id, "id": answer_id},
+            )
 
     async def complete(
         self, answer_id: UUID, state: str, markdown: str | None, citations: dict[str, Any], model: str | None

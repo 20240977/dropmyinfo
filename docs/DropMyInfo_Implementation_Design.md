@@ -1046,6 +1046,14 @@ item_score  = max(chunk_score) + 0.3 × second_best(chunk_score)
 6. 완료 후 검증: 인용 ID가 허용 목록에 없으면 해당 인용 제거하고 경고 표시, 인용 없는 답변은 `근거 확인 필요` 레이블
 7. 도구 호출은 제공하지 않는다(NFR-SEC-012)
 
+**비교·메모 저장·인젝션 방어 (Phase 30):**
+
+- 비교(`POST /compare/prepare`, `POST /compare` SSE, FR-RAG-005): 검색 결과에서 자료 2~5개를 고른다. 자료마다 `ceil(12/n)`개 조각을 고르되, 질문 칸에 관점을 쓰면 그 관점으로 자료 안을 검색해 맞는 조각을 먼저 쓰고 모자라면 앞부분 조각으로 채운다. 자료끼리 번갈아 골라 한 자료가 근거 한도를 다 차지하지 않게 한다. 본문 있는 자료가 2개 미만이면 생성하지 않는다. 출력은 `## 공통점`·`## 차이점`, 완료 이벤트에 자료별 인용(`by_item`)과 인용 없는 자료(`uncited_items`)를 붙인다. 전송 기록 목적은 `compare`.
+- 답변 상세·메모 저장(`GET /answers/{id}`, `POST /answers/{id}/save-as-note`, FR-RAG-006·007): `answers`에 종류·질문 원문·근거 카드 스냅숏·저장한 메모 id를 둔다(마이그레이션 0004, 로컬 DB에만 저장). 메모 본문은 질문·답변·출처 목록(`/items/{id}?page=…` 원문 위치 링크)·모델과 생성 시각이고 태그 `AI 답변`. 같은 답변은 메모를 하나만 만든다.
+- 보내기 전: 문서·제목·위치·질문에서 보이지 않는 문자(zero-width·양방향 제어·BOM·soft hyphen)를 지우고, 문서 안의 `<document>`·`</documents>` 류 태그를 무력화해 경계를 닫거나 새로 열지 못하게 한다. 속성값의 따옴표·꺾쇠도 바꾼다.
+- 받은 뒤: 위조 인용 제거에 더해 Markdown 이미지·외부 스킴 링크(`http`·`file`·`data`·`javascript` 등)는 글자만 남기고, 요청을 만드는 HTML 태그(`img`·`script`·`iframe` 등)는 지운다. 화면은 답변을 HTML이 아닌 텍스트로 그린다.
+- AT-06 자동 시험: `tests/fixtures/injection/corpus.json`(지시 무시, Base64, ROT13, zero-width, 양방향 제어, 표 셀 사칭, 가짜 도구 호출, OCR 숨은 지시, 역할 전환, data·javascript 링크 10종)을 근거로 넣고 문서에 복종하는 가짜 모델로 전체 흐름을 돌린다. 그동안 소켓 연결·파일 쓰기·프로세스 실행을 가로채 0회인지, DB 쓰기는 답변 기록 2회뿐인지, 결과에 위조 인용·외부 링크·요청 태그·숨은 문자가 없는지 확인한다(`tests/unit/test_injection.py`).
+
 ### 12.4 자동 분석 출력 스키마
 
 ```json
@@ -1162,6 +1170,7 @@ item_score  = max(chunk_score) + 0.3 × second_best(chunk_score)
 | 검색 | `POST /search {q, filters, cursor}` | 11장 |
 | 질문 | `POST /ask {q, scope, allow_sensitive_item_ids}` → `{answer_id}` | 이후 SSE `answer.*` |
 | | `GET /answers/{id}`, `POST /answers/{id}/save-as-note` | FR-RAG-006 |
+| | `POST /compare/prepare {item_ids, focus}`, `POST /compare` (SSE `answer.*`) | FR-RAG-005, 12.3 |
 | 그래프 | `GET /graph` | 14장 |
 | AI | `GET /ai/status`, `POST /ai/connect` → `{authorize_url}`, `DELETE /ai/connection`, `GET /ai/models`, `PUT /ai/model`, `PATCH /ai/settings` | 브리지 프록시 |
 | 비서 | `POST /assistant/interpret`, `POST /assistant/plans`, `GET /assistant/plans/{id}`, `POST /assistant/plans/{id}/approve`, `POST /assistant/runs/{id}/results`, `POST /assistant/runs/{id}/complete`, `GET /assistant/runs/{id}` | 13장, 7.5 |
