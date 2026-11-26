@@ -28,7 +28,7 @@ def eng(pg_url: str) -> Any:
     with e.begin() as c:
         c.execute(
             text(
-                "TRUNCATE item_search_fields, chunks, content_blocks, user_annotations, item_tags, events, "
+                "TRUNCATE analyses, settings, item_search_fields, chunks, content_blocks, user_annotations, item_tags, events, "
                 "job_step_outputs, jobs, item_sources, item_versions, items, blobs CASCADE"
             )
         )
@@ -181,3 +181,69 @@ def test_embeddings_saved_per_model_version_and_nearest_neighbor(eng: Any) -> No
             {"q": q},
         ).one()
     assert nearest.chunk_id == pending[0][0] and nearest.sim > 0.99
+
+
+def test_analysis_save_keeps_user_title_and_tags(eng: Any) -> None:
+    """AC-06·FR-AI-006: AI 재분석은 사용자 제목·사용자 태그를 덮어쓰지 않는다."""
+    from dropmyinfo.adapters.outbound.postgres.analysis_store import PgAnalysisStore, create_analysis_job_sync
+    from dropmyinfo.domain.analysis import clean_result
+
+    item, v1 = make_item(eng)
+    index(eng, item, v1, ["소켓 서버 구현 과제"])
+    with eng.begin() as c:
+        c.execute(
+            text("UPDATE items SET user_title = '내가 정한 제목', processing_state = 'READY' WHERE id = :i"),
+            {"i": item},
+        )
+        c.execute(text("INSERT INTO tags (id, name) VALUES (gen_random_uuid(), '내태그')"))
+        c.execute(
+            text(
+                "INSERT INTO item_tags (item_id, tag_id, origin) SELECT :i, id, 'user' FROM tags WHERE name='내태그'"
+            ),
+            {"i": item},
+        )
+        c.execute(
+            text(
+                "INSERT INTO settings (key, value, updated_at) VALUES ('ai.background_analysis', 'true', now()) ON CONFLICT (key) DO UPDATE SET value='true'"
+            )
+        )
+        job_id = create_analysis_job_sync(c, item, "reanalysis", True, NOW)
+        assert create_analysis_job_sync(c, item, "reanalysis", True, NOW) is None  # 중복 대기 방지
+    store = PgAnalysisStore(eng)
+    job = store.claim(job_id, NOW)
+    assert job is not None and job.chunks
+    raw = {
+        "title": "AI 제목",
+        "summary_short": "s",
+        "summary_long": "l",
+        "item_type": "과제",
+        "domain": "학교",
+        "topics": ["소켓", "TCP"],
+        "entities": [],
+    }
+    store.save(job, clean_result(raw, {}), "gpt", NOW)
+    with eng.connect() as c:
+        r = c.execute(
+            text(
+                "SELECT display_title, ai_title, ai_state, processing_state, domain_label FROM items WHERE id = :i"
+            ),
+            {"i": item},
+        ).one()
+        tags = {
+            (t.name, t.origin)
+            for t in c.execute(
+                text(
+                    "SELECT t.name, it.origin FROM item_tags it JOIN tags t ON t.id = it.tag_id WHERE it.item_id = :i"
+                ),
+                {"i": item},
+            )
+        }
+        kinds = {k for (k,) in c.execute(text("SELECT kind FROM analyses WHERE item_id = :i"), {"i": item})}
+    assert r.display_title == "내가 정한 제목" and r.ai_title == "AI 제목"
+    assert (r.ai_state, r.processing_state, r.domain_label) == ("AI_READY", "READY", "학교")
+    assert tags == {("내태그", "user"), ("소켓", "ai"), ("TCP", "ai")}
+    assert kinds == {"title", "summary_short", "summary_long", "classification", "entities"}
+    # 자동 분석이 꺼져 있으면 처리 후 예약하지 않는다
+    with eng.begin() as c:
+        c.execute(text("UPDATE settings SET value = 'false' WHERE key = 'ai.background_analysis'"))
+    assert store.schedule_after_ingest(item, NOW) is None

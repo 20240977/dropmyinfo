@@ -1,5 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { formatBytes, formatDate } from '../../components/common'
+import { AiAnalysis } from '../ai/AiAnalysis'
 import { useAiActions } from '../ai/api'
 import type { ItemContent } from '../viewer/content'
 import type { ItemRow } from './api'
@@ -55,6 +56,7 @@ function SummaryTab({ item, content }: { item: ItemRow; content?: ItemContent })
         </div>
         <p>{item.summary || '아직 읽은 내용이 없습니다.'}</p>
       </div>
+      <AiAnalysis item={item} />
       <div className="field-list">
         <Field label="처리 상태" value={item.user_status} />
         <Field label="검색 범위" value={hasText ? '파일 내용과 메타데이터' : '파일명·상대 경로·메타데이터'} />

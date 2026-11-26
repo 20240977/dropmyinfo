@@ -148,12 +148,12 @@ export function InboxPage() {
                     <span>{item.kind_label}</span>
                   </div>
                   <div className="tag-row">
-                    {item.tags.slice(0, 2).map((t) => (
+                    {item.tags.slice(0, 3).map((t) => (
                       <span className="tag" key={t}>
                         {t}
                       </span>
                     ))}
-                    {item.tags.length > 2 && <span className="tag">+{item.tags.length - 2}</span>}
+                    {item.tags.length > 3 && <span className="tag">+{item.tags.length - 3}</span>}
                   </div>
                 </td>
                 <td>

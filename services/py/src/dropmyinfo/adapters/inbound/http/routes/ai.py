@@ -108,3 +108,25 @@ class AllowIn(BaseModel):
 async def item_ai_allowed(request: Request, item_id: UUID, body: AllowIn) -> dict[str, Any]:
     """민감 자료를 ChatGPT로 보내는 것을 자료별로 허용·취소 (FR-AI-010)."""
     return {"changed": await svc(request).set_ai_allowed(item_id, body.allowed)}
+
+
+class AnalyzeIn(BaseModel):
+    confirmed: bool = False
+
+
+@router.post("/items/{item_id}/analyze", status_code=202)
+async def item_analyze(request: Request, item_id: UUID, body: AnalyzeIn) -> dict[str, Any]:
+    """재분석: 사용자가 전송 범위를 확인한 요청만 보낸다. 사용자 제목·태그는 유지된다 (FR-AI-006)."""
+    ctx = request.app.state.ctx
+    await _ai(svc(request).authorize_send("reanalysis", [item_id], None, body.confirmed))
+    job_id = await ctx.service("analysis").request(item_id, "reanalysis", body.confirmed, ctx.clock())
+    if job_id is None:
+        return {"job_id": None, "state": "already_queued"}
+    ctx.service("job_queue").enqueue(job_id, "analyze")
+    return {"job_id": str(job_id), "state": "queued"}
+
+
+@router.get("/items/{item_id}/analysis")
+async def item_analysis(request: Request, item_id: UUID) -> dict[str, Any]:
+    result: dict[str, Any] = await request.app.state.ctx.service("analysis").latest(item_id)
+    return result

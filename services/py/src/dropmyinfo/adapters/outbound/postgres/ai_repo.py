@@ -153,3 +153,71 @@ class PgAiRepository:
             await add_revision(conn, item_id, "ai_allowed", before == "user_allowed", allowed, now)
             await add_event(conn, "item.updated", {"item_id": item_id})
         return True
+
+
+class PgAnalysisQueries:
+    """자동 분석 결과 조회·재분석 요청 (API 비동기)."""
+
+    def __init__(self, engine: AsyncEngine) -> None:
+        self._engine = engine
+
+    async def request(self, item_id: UUID, purpose: str, confirmed: bool, now: datetime) -> UUID | None:
+        from dropmyinfo.adapters.outbound.postgres.analysis_store import create_analysis_job_sync
+
+        async with self._engine.begin() as conn:
+            result: UUID | None = await conn.run_sync(
+                lambda c: create_analysis_job_sync(c, item_id, purpose, confirmed, now)
+            )
+            return result
+
+    async def latest(self, item_id: UUID) -> dict[str, Any]:
+        async with self._engine.connect() as conn:
+            rows = list(
+                await conn.execute(
+                    text(
+                        "SELECT DISTINCT ON (a.kind) a.kind, a.result, a.model_display_name, a.prompt_version, a.created_at "
+                        "FROM analyses a JOIN items i ON i.id = a.item_id AND a.version_id = i.current_version_id "
+                        "WHERE a.item_id = :i ORDER BY a.kind, a.created_at DESC"
+                    ),
+                    {"i": item_id},
+                )
+            )
+            locs = {}
+            ent = next((r for r in rows if r.kind == "entities"), None)
+            ids = [
+                e.get("evidence_chunk_id")
+                for e in (ent.result.get("entities", []) if ent else [])
+                if e.get("evidence_chunk_id")
+            ]
+            if ids:
+                for r in await conn.execute(
+                    text("SELECT id, block_ids, location FROM chunks WHERE id = ANY(CAST(:ids AS uuid[]))"),
+                    {"ids": ids},
+                ):
+                    locs[str(r.id)] = {
+                        "location": dict(r.location),
+                        "block_id": str(r.block_ids[0]) if r.block_ids else None,
+                    }
+        if not rows:
+            return {"analysis": None}
+        by = {r.kind: r for r in rows}
+        first = max(rows, key=lambda r: r.created_at)
+        entities = []
+        for e in by["entities"].result.get("entities", []) if "entities" in by else []:
+            loc = locs.get(e.get("evidence_chunk_id") or "")
+            entities.append({**e, "evidence": loc})
+        cls = by["classification"].result if "classification" in by else {}
+        return {
+            "analysis": {
+                "title": by["title"].result.get("title") if "title" in by else None,
+                "summary_short": by["summary_short"].result.get("text") if "summary_short" in by else None,
+                "summary_long": by["summary_long"].result.get("text") if "summary_long" in by else None,
+                "item_type": cls.get("item_type"),
+                "domain": cls.get("domain"),
+                "topics": cls.get("topics", []),
+                "entities": entities,
+                "model": first.model_display_name,
+                "prompt_version": first.prompt_version,
+                "created_at": first.created_at.isoformat(),
+            }
+        }

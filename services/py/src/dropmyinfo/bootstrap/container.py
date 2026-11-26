@@ -10,7 +10,7 @@ from dropmyinfo.adapters.outbound.ai.bridge_client import BridgeClient
 from dropmyinfo.adapters.outbound.blobstore.filesystem import FileSystemBlobStore
 from dropmyinfo.adapters.outbound.embedding.client import HttpEmbeddingProvider
 from dropmyinfo.adapters.outbound.filetype import MagicFileTypeDetector
-from dropmyinfo.adapters.outbound.postgres.ai_repo import PgAiRepository
+from dropmyinfo.adapters.outbound.postgres.ai_repo import PgAiRepository, PgAnalysisQueries
 from dropmyinfo.adapters.outbound.postgres.db import PgInstallationRepository, make_engine
 from dropmyinfo.adapters.outbound.postgres.ingest_repo import PgIngestRepository
 from dropmyinfo.adapters.outbound.postgres.item_edits import PgItemEditRepository
@@ -75,6 +75,7 @@ def build_context(settings: Settings, job_queue: JobQueue | None = None) -> AppC
             "edits": EditService(PgItemEditRepository(engine), blobs, queue, utc_now),
             "generative_ai": bridge,
             "ai": AiService(bridge, PgAiRepository(engine), utc_now),
+            "analysis": PgAnalysisQueries(engine),
             "search": SearchEngine(
                 engine,
                 HttpEmbeddingProvider(
