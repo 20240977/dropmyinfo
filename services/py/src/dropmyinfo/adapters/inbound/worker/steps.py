@@ -23,6 +23,7 @@ from dropmyinfo.adapters.outbound.ocr.client import OcrClient, OcrUnavailable
 from dropmyinfo.adapters.outbound.secrets_client import SecretFetcher
 from dropmyinfo.application.ports.blob_store import BlobStore
 from dropmyinfo.application.ports.pipeline import Outcome, StepContext, StepError, StepResult
+from dropmyinfo.domain.chunking import Chunk, chunk_blocks
 from dropmyinfo.domain.document import Block, NormalizedDocument
 from dropmyinfo.domain.sensitivity import is_sensitive
 from dropmyinfo.domain.summary import EMPTY_SUMMARY, local_summary
@@ -290,3 +291,31 @@ class NormalizeStep:
             {"blocks": len(blocks), "chars": len(full), "sensitive": sensitive},
             warnings=warnings,
         )
+
+
+class BlockSource(Protocol):
+    def load_blocks(self, version_id: UUID) -> list[tuple[UUID, Block]]: ...
+
+
+class SearchIndexStore(Protocol):
+    def replace_chunks(self, item_id: UUID, version_id: UUID, chunks: list[Chunk], now: datetime) -> int: ...
+
+
+class IndexTextStep:
+    """청크 분할 → 키워드 색인(tsvector) + 자료 메타데이터 검색 필드 (구현설계서 10.4·11.2).
+
+    이 단계가 끝나면 키워드·파일명 검색이 된다. 본문이 없는 자료(미지원 형식 등)도 파일명·경로로 검색된다.
+    """
+
+    version = "index_text@1"
+
+    def __init__(self, blocks: BlockSource, index: SearchIndexStore, clock: Callable[[], datetime]) -> None:
+        self._blocks = blocks
+        self._index = index
+        self._clock = clock
+
+    def __call__(self, ctx: StepContext) -> StepResult:
+        job = ctx.job
+        chunks = chunk_blocks(self._blocks.load_blocks(job.version_id))
+        count = self._index.replace_chunks(job.item_id, job.version_id, chunks, self._clock())
+        return StepResult(Outcome.OK, {"chunks": count, "chars": sum(len(c.text) for c in chunks)})

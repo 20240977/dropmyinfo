@@ -11,6 +11,7 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from dropmyinfo.adapters.outbound.postgres.ingest_repo import add_event
+from dropmyinfo.adapters.outbound.postgres.search_index import refresh_search_fields
 from dropmyinfo.application.ports.edit import EditTarget, NewVersion, VersionConflict
 
 
@@ -176,6 +177,7 @@ class PgItemEditRepository:
             else:
                 await conn.execute(text("DELETE FROM user_annotations WHERE item_id = :id"), {"id": item_id})
             await add_revision(conn, item_id, "annotation", before, body or None, now)
+            await refresh_search_fields(conn, item_id)
             await conn.execute(
                 text("UPDATE items SET updated_at = :now WHERE id = :id"), {"id": item_id, "now": now}
             )
@@ -242,6 +244,7 @@ class PgItemEditRepository:
                     await add_revision(conn, item_id, "tags", before_tags, sorted(tags), now)
                     changed = True
             if changed:
+                await refresh_search_fields(conn, item_id)
                 await add_event(conn, "item.updated", {"item_id": item_id})
         return changed
 

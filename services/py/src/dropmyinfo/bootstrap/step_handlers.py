@@ -9,12 +9,13 @@ from sqlalchemy import Engine
 
 from dropmyinfo.adapters.inbound.http.context import utc_now
 from dropmyinfo.adapters.inbound.http.secrets import read_internal_token
-from dropmyinfo.adapters.inbound.worker.steps import ExtractStep, NormalizeStep, OcrStep
+from dropmyinfo.adapters.inbound.worker.steps import ExtractStep, IndexTextStep, NormalizeStep, OcrStep
 from dropmyinfo.adapters.outbound.blobstore.filesystem import FileSystemBlobStore
 from dropmyinfo.adapters.outbound.extractors.defaults import default_registry
 from dropmyinfo.adapters.outbound.extractors.isolation import IsolatedRunner
 from dropmyinfo.adapters.outbound.ocr.client import OcrClient
 from dropmyinfo.adapters.outbound.postgres.content_repo import PgContentRepository
+from dropmyinfo.adapters.outbound.postgres.search_index import PgSearchIndex
 from dropmyinfo.adapters.outbound.secrets_client import SecretFetcher
 from dropmyinfo.application.ports.pipeline import StepHandler
 from dropmyinfo.bootstrap.settings import Settings
@@ -41,4 +42,5 @@ def build_handlers(settings: Settings, engine: Engine) -> Mapping[str, StepHandl
             normalized,
         ),
         "normalize": NormalizeStep(PgContentRepository(engine), normalized, utc_now),
+        "index_text": IndexTextStep(PgContentRepository(engine), PgSearchIndex(engine), utc_now),
     }

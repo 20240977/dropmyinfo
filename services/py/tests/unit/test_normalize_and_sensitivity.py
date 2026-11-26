@@ -118,4 +118,4 @@ def test_all_pipeline_handlers_are_registered(tmp_path: Path) -> None:
     handlers = build_handlers(
         Settings(data_dir=tmp_path, database_url="sqlite://"), create_engine("sqlite://")
     )
-    assert {"extract", "ocr", "normalize"} <= set(handlers)
+    assert {"extract", "ocr", "normalize", "index_text"} <= set(handlers)
