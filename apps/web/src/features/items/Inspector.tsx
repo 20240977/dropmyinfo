@@ -1,5 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { formatBytes, formatDate } from '../../components/common'
+import { useAiActions } from '../ai/api'
 import type { ItemContent } from '../viewer/content'
 import type { ItemRow } from './api'
 import { useAnnotation, useHistory, usePatchItem, useSaveAnnotation, useUnsavedGuard, type HistoryEntry } from './edit'
@@ -24,6 +25,25 @@ function Field({ label, value }: { label: string; value: ReactNode }) {
   )
 }
 
+// 민감 자료: 자료별로 ChatGPT 전송을 허용·취소한다 (FR-AI-010)
+function SensitiveField({ item }: { item: ItemRow }) {
+  const { allowItem } = useAiActions()
+  const allowed = item.sensitivity === 'user_allowed'
+  return (
+    <Field
+      label="민감 정보"
+      value={
+        <>
+          {allowed ? '민감 정보가 있을 수 있지만 사용자가 ChatGPT 전송을 허용했습니다.' : '민감 정보가 있을 수 있어 ChatGPT로 보내지 않습니다.'}{' '}
+          <button className="text-link" disabled={allowItem.isPending} onClick={() => allowItem.mutate({ itemId: item.id, allowed: !allowed })}>
+            {allowed ? '전송 허용 취소' : '이 자료 전송 허용'}
+          </button>
+        </>
+      }
+    />
+  )
+}
+
 function SummaryTab({ item, content }: { item: ItemRow; content?: ItemContent }) {
   const hasText = (content?.metadata.char_count ?? 0) > 0
   return (
@@ -41,7 +61,7 @@ function SummaryTab({ item, content }: { item: ItemRow; content?: ItemContent })
         {content && hasText && (
           <Field label="읽은 분량" value={`${content.metadata.char_count.toLocaleString()}자 · 블록 ${content.metadata.block_count}개`} />
         )}
-        {item.sensitivity === 'sensitive' && <Field label="민감 정보" value="민감 정보가 있을 수 있어 외부 AI 전송에서 제외됩니다." />}
+        {(item.sensitivity === 'sensitive' || item.sensitivity === 'user_allowed') && <SensitiveField item={item} />}
         {item.user_error_message && <Field label="확인 필요" value={item.user_error_message} />}
         <Field label="가상 데이터" value="사용하지 않음" />
       </div>
@@ -149,6 +169,8 @@ export function describeEntry(e: HistoryEntry, itemKind: string): { title: strin
       return { title: '제목을 바꿈', detail: `이전: ${show(e.before)}\n새 값: ${show(e.after)}` }
     case 'tags':
       return { title: '태그를 바꿈', detail: `이전: ${show(e.before)}\n새 값: ${show(e.after)}` }
+    case 'ai_allowed':
+      return { title: e.after ? 'ChatGPT 전송을 허용함' : 'ChatGPT 전송 허용을 취소함' }
     case 'annotation':
       return { title: '메모를 수정함', detail: `이전: ${show(e.before)}\n새 값: ${show(e.after)}` }
     default:

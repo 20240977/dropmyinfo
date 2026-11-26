@@ -471,3 +471,33 @@ async def test_annotation_title_tags_are_separate_and_audited(env: Env) -> None:
     assert tag_rev["before"] == [] and tag_rev["after"] == ["과제", "네트워크"]
     ann = next(e for e in h if e["field"] == "annotation")
     assert ann["before"] is None and ann["after"] == "내 메모"
+
+
+async def test_ai_preview_sensitive_allow_and_audit(env: Env) -> None:
+    """민감 자료 전송 차단·자료별 허용·감사 기록 (Phase 27)."""
+    from dropmyinfo.adapters.outbound.postgres.ai_repo import PgAiRepository
+
+    repo = PgAiRepository(env.engine)
+    r = await upload(env, "계좌 1002-123-456789".encode(), "account.txt")
+    item_id = r.json()["item_id"]
+    from uuid import UUID
+
+    iid = UUID(item_id)
+    async with env.engine.begin() as conn:
+        await conn.execute(text("UPDATE items SET sensitivity = 'sensitive' WHERE id = :i"), {"i": iid})
+    p = await repo.preview([iid], None)
+    assert p.item_count == 1 and p.sensitive_items[0]["id"] == item_id
+    assert await repo.set_ai_allowed(iid, True, NOW) is True
+    p2 = await repo.preview([iid], None)
+    assert p2.sensitive_items == [] and p2.allowed_sensitive_count == 1
+    assert (
+        await env.scalar(
+            "SELECT count(*) FROM revisions WHERE entity_id = :i AND field = 'ai_allowed'", i=iid
+        )
+        == 1
+    )
+    await repo.put_settings({"background_analysis": True}, NOW)
+    assert (await repo.get_settings())["background_analysis"] is True
+    await repo.record("question", [iid], 2, 300, "GPT", "ok", NOW)
+    rows = await repo.transmissions(10)
+    assert rows[0]["item_count"] == 1 and rows[0]["char_count"] == 300 and "text" not in rows[0]

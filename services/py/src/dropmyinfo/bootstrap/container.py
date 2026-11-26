@@ -6,9 +6,11 @@ import os
 
 from dropmyinfo.adapters.inbound.http.context import AppContext, utc_now
 from dropmyinfo.adapters.inbound.http.secrets import JobSecrets, read_internal_token
+from dropmyinfo.adapters.outbound.ai.bridge_client import BridgeClient
 from dropmyinfo.adapters.outbound.blobstore.filesystem import FileSystemBlobStore
 from dropmyinfo.adapters.outbound.embedding.client import HttpEmbeddingProvider
 from dropmyinfo.adapters.outbound.filetype import MagicFileTypeDetector
+from dropmyinfo.adapters.outbound.postgres.ai_repo import PgAiRepository
 from dropmyinfo.adapters.outbound.postgres.db import PgInstallationRepository, make_engine
 from dropmyinfo.adapters.outbound.postgres.ingest_repo import PgIngestRepository
 from dropmyinfo.adapters.outbound.postgres.item_edits import PgItemEditRepository
@@ -17,6 +19,7 @@ from dropmyinfo.adapters.outbound.postgres.job_commands import PgJobCommands
 from dropmyinfo.adapters.outbound.postgres.read_models import ReadModels
 from dropmyinfo.adapters.outbound.postgres.search_engine import SearchEngine
 from dropmyinfo.adapters.outbound.redis.job_queue import RecordingJobQueue
+from dropmyinfo.application.ai_service import AiService
 from dropmyinfo.application.capture_service import CaptureService
 from dropmyinfo.application.edit_service import EditService
 from dropmyinfo.application.gate_service import GateService
@@ -38,6 +41,10 @@ def build_context(settings: Settings, job_queue: JobQueue | None = None) -> AppC
     blobs = FileSystemBlobStore(settings.data_dir)
     ingest_repo = PgIngestRepository(engine)
     queue = job_queue or make_job_queue(settings)
+    bridge = BridgeClient(
+        os.environ.get("DMI_BRIDGE_URL", "http://chatgpt-bridge:8300"),
+        read_internal_token(settings.config_dir),
+    )
     uploads = UploadService(
         ingest_repo,
         blobs,
@@ -66,6 +73,8 @@ def build_context(settings: Settings, job_queue: JobQueue | None = None) -> AppC
             "item_queries": ItemQueries(engine, settings.data_dir / "previews"),
             "item_content": ItemContentQueries(engine),
             "edits": EditService(PgItemEditRepository(engine), blobs, queue, utc_now),
+            "generative_ai": bridge,
+            "ai": AiService(bridge, PgAiRepository(engine), utc_now),
             "search": SearchEngine(
                 engine,
                 HttpEmbeddingProvider(

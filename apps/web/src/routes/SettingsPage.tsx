@@ -4,6 +4,7 @@ import { api } from '../api/client'
 import { useOverview } from '../api/queries'
 import { FieldRow, PageHead, formatBytes, formatDate } from '../components/common'
 import { useFileActions } from '../features/ingest/fileActions'
+import { AiSettingsTab } from '../features/ai/AiSettingsTab'
 import { Shell } from '../shell/Shell'
 
 // SCR-SET-001~006: 탭 순서 고정 (저장소, AI, 처리, 백업·내보내기, 시스템 상태)
@@ -84,20 +85,7 @@ function StorageInfo() {
 function SettingsPanel({ tab }: { tab: string }) {
   const { overview } = useOverview()
   const { connectFolder, pickFiles } = useFileActions()
-  if (tab === 'ai')
-    return (
-      <>
-        <div className="settings-section">
-          <h3>ChatGPT 플랜 연결</h3>
-          <p>가상의 AI 응답은 사용하지 않습니다. Sign in with ChatGPT로 사용자가 직접 연결한 구독 플랜만 사용합니다.</p>
-          <span className="state partial">미연결</span>
-        </div>
-        <div className="settings-section">
-          <h3>로컬 검색</h3>
-          <p>파일 이름·상대 경로와 읽을 수 있는 텍스트는 이 PC 안에서만 검색합니다.</p>
-        </div>
-      </>
-    )
+  if (tab === 'ai') return <AiSettingsTab />
   if (tab === 'processing')
     return (
       <div className="settings-section">
