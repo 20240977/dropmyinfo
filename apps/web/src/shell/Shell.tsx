@@ -4,6 +4,7 @@ import { useOverview } from '../api/queries'
 import { Toasts } from '../components/common'
 import { useUi } from '../state/ui'
 import { GlobalModals } from './GlobalModals'
+import { looksLikeOrganize } from '../features/assistant/api'
 
 // 프로토타입 shell()의 메뉴 순서·아이콘·문구 (PRD UI-2.3)
 const ROUTES: Array<[string, string, string]> = [
@@ -40,7 +41,8 @@ export function Shell({ children, wide = false }: { children: ReactNode; wide?: 
     e.preventDefault()
     const q = query.trim()
     if (!q) return
-    navigate(`/search?q=${encodeURIComponent(q)}`)
+    // 정리 명령("…폴더로 모아줘")은 비서로 보내 명령 확인을 시작한다 (UI-5.13, 프로토타입 isOrganizeCommand)
+    navigate(looksLikeOrganize(q) ? `/assistant?tool=organize&cmd=${encodeURIComponent(q)}` : `/search?q=${encodeURIComponent(q)}`)
   }
 
   const isActive = (path: string) => (path === '/' ? location.pathname === '/' : location.pathname.startsWith(path))

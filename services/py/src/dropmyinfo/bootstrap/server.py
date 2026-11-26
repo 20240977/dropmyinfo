@@ -11,6 +11,7 @@ from dropmyinfo.adapters.inbound.http.app import create_app
 from dropmyinfo.adapters.inbound.http.logging import configure_logging
 from dropmyinfo.adapters.inbound.http.routes import (
     ai,
+    assistant,
     events,
     graph,
     ingest,
@@ -36,6 +37,7 @@ def build_app() -> FastAPI:
             items.router,
             search.router,
             graph.router,
+            assistant.router,
             ai.router,
             internal.router,
         ),

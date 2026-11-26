@@ -1089,6 +1089,8 @@ item_score  = max(chunk_score) + 0.3 × second_best(chunk_score)
 
 `topic` 추출은 프로토타입 `commandTopic` 정규식을 서버로 옮기고, 대상 검색은 11장 검색을 그대로 쓴다(상위 200개, 점수 기준 이하는 제외).
 
+**구현 (Phase 34):** `domain/assistant.py`. 판정 순서는 지원 안 함 → 오류 분석(오류 낱말 + 여러 줄 또는 로그 모양) → 상태(정리 동사가 없을 때) → 정리 복사 → 요약 → 검색. 셸 판정은 이름만으로 위험한 명령(`rm`·`del`·`format`·`curl`·`powershell`·`Remove-Item` 등)과, 옵션·스크립트 파일이 붙은 인터프리터(`python -c`, `node a.js`)를 구분한다. 그래서 "python 과제 폴더로 모아줘"는 정리 복사로 통과한다. 시험표 60개(대표·모호·악성 각 20)는 `tests/unit/test_assistant_classify.py`에 있다. 계획 대상의 '점수 기준'은 질문 근거 규칙(12.3)을 그대로 쓴다. 파일명·제목·태그가 맞거나, 본문이 단어로 맞거나, 유사도 0.85 이상이어야 하고, 오타 유사도만으로 맞은 자료는 뺀다. 계획 지문은 `(자료 id, 현재 버전 id)` 목록의 SHA-256이다. 승인할 때 지금 버전으로 다시 계산해 다르면 `PLAN_HASH_MISMATCH`(409)로 거부하고 계획을 `invalidated`로 바꾼다. 승인은 `state='proposed'`인 행만 바꾸는 조건부 UPDATE라 한 번만 된다. 상단·홈 검색에 정리 명령("…폴더…모아/정리/복사/옮겨")을 넣으면 `/assistant?tool=organize&cmd=`로 보내 명령 확인을 바로 시작한다.
+
 ### 13.2 카드별 구현
 
 | 카드 | MVP 구현 |

@@ -17,6 +17,7 @@ from dropmyinfo.adapters.outbound.postgres.ai_repo import (
     PgAnalysisQueries,
     PgAnswerRepository,
 )
+from dropmyinfo.adapters.outbound.postgres.assistant_repo import PgAssistantRepository
 from dropmyinfo.adapters.outbound.postgres.db import PgInstallationRepository, make_engine
 from dropmyinfo.adapters.outbound.postgres.ingest_repo import PgIngestRepository
 from dropmyinfo.adapters.outbound.postgres.item_edits import PgItemEditRepository
@@ -27,6 +28,7 @@ from dropmyinfo.adapters.outbound.postgres.search_engine import SearchEngine, Se
 from dropmyinfo.adapters.outbound.redis.job_queue import RecordingJobQueue
 from dropmyinfo.application.ai_service import AiService
 from dropmyinfo.application.answer_service import AnswerService
+from dropmyinfo.application.assistant_service import AssistantService
 from dropmyinfo.application.capture_service import CaptureService
 from dropmyinfo.application.edit_service import EditService
 from dropmyinfo.application.gate_service import GateService
@@ -67,6 +69,9 @@ def build_context(settings: Settings, job_queue: JobQueue | None = None) -> AppC
         )
         return await search_engine.search(question, filters, limit=20)
 
+    async def plan_search(topic: str, limit: int) -> Any:
+        return await search_engine.search(topic, None, limit=limit)
+
     bridge = BridgeClient(
         os.environ.get("DMI_BRIDGE_URL", "http://chatgpt-bridge:8300"),
         read_internal_token(settings.config_dir),
@@ -100,6 +105,7 @@ def build_context(settings: Settings, job_queue: JobQueue | None = None) -> AppC
             "job_secrets": JobSecrets(),
             "item_queries": ItemQueries(engine, settings.data_dir / "previews"),
             "graph_queries": GraphQueries(engine),
+            "assistant": AssistantService(plan_search, PgAssistantRepository(engine), utc_now),
             "item_content": ItemContentQueries(engine),
             "edits": EditService(PgItemEditRepository(engine), blobs, queue, utc_now),
             "generative_ai": bridge,

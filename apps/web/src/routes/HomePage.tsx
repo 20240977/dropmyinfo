@@ -9,6 +9,7 @@ import { useSearchStore } from '../features/search/store'
 import { useFileActions } from '../features/ingest/fileActions'
 import { Shell } from '../shell/Shell'
 import { useUi } from '../state/ui'
+import { looksLikeOrganize } from '../features/assistant/api'
 
 // SCR-HOME-001 (프로토타입 renderHome)
 const PREVIEW: Array<[string, string, string, string, string]> = [
@@ -35,7 +36,8 @@ export function HomePage() {
   const submit = (e: FormEvent) => {
     e.preventDefault()
     if (!q.trim()) return
-    navigate(`/search?q=${encodeURIComponent(q.trim())}`)
+    const t = q.trim()
+    navigate(looksLikeOrganize(t) ? `/assistant?tool=organize&cmd=${encodeURIComponent(t)}` : `/search?q=${encodeURIComponent(t)}`)
   }
 
   return (
