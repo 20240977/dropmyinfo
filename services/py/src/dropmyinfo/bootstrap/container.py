@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
+import os
+
 from dropmyinfo.adapters.inbound.http.context import AppContext, utc_now
 from dropmyinfo.adapters.inbound.http.secrets import JobSecrets, read_internal_token
 from dropmyinfo.adapters.outbound.blobstore.filesystem import FileSystemBlobStore
+from dropmyinfo.adapters.outbound.embedding.client import HttpEmbeddingProvider
 from dropmyinfo.adapters.outbound.filetype import MagicFileTypeDetector
 from dropmyinfo.adapters.outbound.postgres.db import PgInstallationRepository, make_engine
 from dropmyinfo.adapters.outbound.postgres.ingest_repo import PgIngestRepository
@@ -12,6 +15,7 @@ from dropmyinfo.adapters.outbound.postgres.item_edits import PgItemEditRepositor
 from dropmyinfo.adapters.outbound.postgres.item_queries import ItemContentQueries, ItemQueries
 from dropmyinfo.adapters.outbound.postgres.job_commands import PgJobCommands
 from dropmyinfo.adapters.outbound.postgres.read_models import ReadModels
+from dropmyinfo.adapters.outbound.postgres.search_engine import SearchEngine
 from dropmyinfo.adapters.outbound.redis.job_queue import RecordingJobQueue
 from dropmyinfo.application.capture_service import CaptureService
 from dropmyinfo.application.edit_service import EditService
@@ -62,6 +66,13 @@ def build_context(settings: Settings, job_queue: JobQueue | None = None) -> AppC
             "item_queries": ItemQueries(engine, settings.data_dir / "previews"),
             "item_content": ItemContentQueries(engine),
             "edits": EditService(PgItemEditRepository(engine), blobs, queue, utc_now),
+            "search": SearchEngine(
+                engine,
+                HttpEmbeddingProvider(
+                    os.environ.get("DMI_EMBED_URL", "http://embedding:8200"), timeout_s=10.0
+                ),
+                utc_now,
+            ),
             "job_commands": PgJobCommands(engine, queue),
             "internal_token": read_internal_token(settings.config_dir),
         },

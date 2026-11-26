@@ -221,3 +221,19 @@ def test_recorded_outcome_survives_retry() -> None:
     store.outputs[(store.job.version_id, "extract", "v1")] = {"outcome": "partial"}
     runner(store, {"extract": ok(), "embed": ok()}).run(store.job.id, "extract")
     assert store.processing == "PARTIAL_READY"
+
+
+def test_restart_mid_pipeline_keeps_earlier_partial_and_unsupported_outcomes() -> None:
+    """재색인(index_text부터 시작)해도 앞 단계의 부분 성공·미지원 결과는 최종 상태에 남는다."""
+    store = MemoryStore()
+    store.outputs[(store.job.version_id, "extract", "v1")] = {"outcome": "partial"}
+    handlers = {s: ok() for s in ("extract", "normalize", "index_text", "embed")}
+    runner(store, handlers).run(store.job.id, "index_text")
+    assert handlers["extract"].calls == []
+    assert handlers["index_text"].calls == ["index_text"]
+    assert store.processing == "PARTIAL_READY"
+
+    store2 = MemoryStore()
+    store2.outputs[(store2.job.version_id, "extract", "v1")] = {"outcome": "unsupported"}
+    runner(store2, {s: ok() for s in ("extract", "index_text")}).run(store2.job.id, "index_text")
+    assert store2.processing == "UNSUPPORTED"

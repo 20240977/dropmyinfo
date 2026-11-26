@@ -72,6 +72,16 @@ class PipelineRunner:
     def _run_steps(self, job: JobInfo, start: str) -> str:
         partial = False
         unsupported = False
+        # 중간 단계부터 다시 시작해도(재시도·재색인) 앞 단계의 부분 성공·미지원 결과는 최종 상태에 반영한다
+        for step in STEPS[: STEPS.index(start)]:
+            handler = self._handlers.get(step)
+            if handler is None:
+                continue
+            done = self._store.step_done(job.version_id, step, str(getattr(handler, "version", "v1")))
+            if done is not None:
+                prior = Outcome(done.get("outcome", Outcome.OK.value))
+                partial = partial or prior is Outcome.PARTIAL
+                unsupported = unsupported or prior is Outcome.UNSUPPORTED
         for step in STEPS[STEPS.index(start) :]:
             if self._store.is_cancelled(job.id):
                 return "cancelled"

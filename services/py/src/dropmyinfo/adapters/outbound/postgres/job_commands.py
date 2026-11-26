@@ -161,3 +161,51 @@ class PgJobCommands:
             await add_event(conn, "job.updated", {"job_id": job_id, "item_id": item_id, "state": "queued"})
         self._queue.enqueue(job_id, "extract")
         return {"job_id": str(job_id), "state": "queued"}
+
+    async def reindex(self, now: datetime, only_missing: bool = True) -> dict[str, Any]:
+        """검색 색인만 다시 만든다 (index_text·embed). 원본과 추출 결과는 그대로 둔다.
+
+        only_missing=True면 색인(청크·검색 필드)이나 임베딩이 빠진 자료만. 처리 중인 자료는 건너뛴다.
+        """
+        import uuid
+
+        missing = (
+            """ AND (NOT EXISTS (SELECT 1 FROM item_search_fields f WHERE f.item_id = i.id)
+                 OR (EXISTS (SELECT 1 FROM content_blocks b WHERE b.version_id = i.current_version_id)
+                     AND NOT EXISTS (SELECT 1 FROM chunks c WHERE c.version_id = i.current_version_id))
+                 OR EXISTS (SELECT 1 FROM chunks c WHERE c.version_id = i.current_version_id AND c.is_current
+                            AND NOT EXISTS (SELECT 1 FROM chunk_embeddings e WHERE e.chunk_id = c.id)))"""
+            if only_missing
+            else ""
+        )
+        async with self._engine.begin() as conn:
+            rows = list(
+                await conn.execute(
+                    text(
+                        "SELECT i.id, i.current_version_id FROM items i WHERE i.deleted_at IS NULL "  # noqa: S608 — 고정 조각만 조합
+                        "AND i.processing_state IN ('READY','SEARCHABLE','PARTIAL_READY','UNSUPPORTED') "
+                        "AND NOT EXISTS (SELECT 1 FROM jobs j WHERE j.item_id = i.id AND j.state IN ('queued','running'))"
+                        + missing
+                    )
+                )
+            )
+            jobs: list[UUID] = []
+            for r in rows:
+                await conn.execute(
+                    text(
+                        "DELETE FROM job_step_outputs WHERE version_id = :v AND step IN ('index_text','embed')"
+                    ),
+                    {"v": r.current_version_id},
+                )
+                job_id = uuid.uuid4()
+                await conn.execute(
+                    text(
+                        "INSERT INTO jobs (id, item_id, version_id, kind, state, current_step, created_at) "
+                        "VALUES (:j, :i, :v, 'reindex', 'queued', 'index_text', :now)"
+                    ),
+                    {"j": job_id, "i": r.id, "v": r.current_version_id, "now": now},
+                )
+                jobs.append(job_id)
+        for job_id in jobs:
+            self._queue.enqueue(job_id, "index_text")
+        return {"queued": len(jobs)}
