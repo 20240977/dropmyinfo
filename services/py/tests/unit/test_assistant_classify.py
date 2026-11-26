@@ -120,3 +120,8 @@ def test_output_folder_and_plan_hash() -> None:
     a = plan_hash("organize_copy", "t", [("i1", "v1"), ("i2", "v2")])
     assert a == plan_hash("organize_copy", "t", [("i2", "v2"), ("i1", "v1")])  # 순서 무관
     assert a != plan_hash("organize_copy", "t", [("i1", "v1"), ("i2", "v3")])  # 버전이 바뀌면 달라진다
+
+
+def test_topic_keeps_words_that_only_start_with_command_words() -> None:
+    assert command_topic("복사시험123 관련 파일 폴더로 모아줘") == "복사시험123"
+    assert command_topic("정리노트 자료 폴더에 복사해줘") == "정리노트"

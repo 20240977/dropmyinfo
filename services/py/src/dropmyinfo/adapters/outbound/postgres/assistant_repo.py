@@ -126,3 +126,79 @@ class PgAssistantRepository:
                 text("UPDATE assistant_plans SET state = :s WHERE id = :id AND state = 'proposed'"),
                 {"s": state, "id": plan_id},
             )
+
+    async def get_run(self, run_id: UUID) -> dict[str, Any] | None:
+        async with self._engine.connect() as conn:
+            r = (
+                await conn.execute(
+                    text(
+                        "SELECT r.*, p.topic, p.target_item_ids FROM assistant_runs r "
+                        "JOIN assistant_plans p ON p.id = r.plan_id WHERE r.id = :id"
+                    ),
+                    {"id": run_id},
+                )
+            ).first()
+            if r is None:
+                return None
+            items = await conn.execute(
+                text(
+                    "SELECT item_id, status, written_name, sha256, error_code FROM assistant_run_items "
+                    "WHERE run_id = :id"
+                ),
+                {"id": run_id},
+            )
+            results = [
+                {
+                    "item_id": str(x.item_id),
+                    "status": x.status,
+                    "written_name": x.written_name,
+                    "sha256": x.sha256,
+                    "error_code": x.error_code,
+                }
+                for x in items
+            ]
+        return {
+            "id": str(r.id),
+            "plan_id": str(r.plan_id),
+            "run_key": r.run_key,
+            "topic": r.topic,
+            "destination_label": r.destination_label,
+            "output_folder": r.output_folder,
+            "state": r.state,
+            "approved_at": r.approved_at.isoformat(),
+            "finished_at": r.finished_at.isoformat() if r.finished_at else None,
+            "item_ids": [str(i) for i in r.target_item_ids],
+            "results": results,
+        }
+
+    async def record_result(
+        self,
+        run_id: UUID,
+        item_id: UUID,
+        status: str,
+        written_name: str | None,
+        sha256: str | None,
+        error: str | None,
+    ) -> None:
+        """파일별 결과(감사 기록). 같은 자료를 다시 보고하면(재시도) 마지막 결과로 바꾼다."""
+        async with self._engine.begin() as conn:
+            await conn.execute(
+                text(
+                    "INSERT INTO assistant_run_items (run_id, item_id, status, written_name, sha256, error_code) "
+                    "VALUES (:r, :i, :s, :n, :h, :e) ON CONFLICT (run_id, item_id) DO UPDATE SET "
+                    "status = EXCLUDED.status, written_name = EXCLUDED.written_name, sha256 = EXCLUDED.sha256, "
+                    "error_code = EXCLUDED.error_code"
+                ),
+                {"r": run_id, "i": item_id, "s": status, "n": written_name, "h": sha256, "e": error},
+            )
+            await conn.execute(
+                text("UPDATE assistant_runs SET state = 'running' WHERE id = :r AND state = 'approved'"),
+                {"r": run_id},
+            )
+
+    async def finish_run(self, run_id: UUID, state: str, now: datetime) -> None:
+        async with self._engine.begin() as conn:
+            await conn.execute(
+                text("UPDATE assistant_runs SET state = :s, finished_at = :now WHERE id = :r"),
+                {"s": state, "now": now, "r": run_id},
+            )

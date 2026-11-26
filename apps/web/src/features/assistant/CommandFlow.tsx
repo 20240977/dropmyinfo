@@ -1,12 +1,12 @@
 import { useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { ApiError } from '../../api/client'
-import { formatBytes } from '../../components/common'
 import { Modal } from '../../components/Modal'
 import { createPlan, interpret, type Interpretation, type Plan } from './api'
+import { OrganizePlan } from './OrganizePlan'
 
 // 명령 입력 모달 → 서버 분류 → 정리 복사면 계획(대상 목록·출력 폴더) 표시 (FR-AST-001~003, 구현설계서 7.5)
-// 이 화면은 아무 파일도 바꾸지 않는다. 대상 폴더 선택과 복사는 승인 단계(Phase 35)에서 한다.
+// 명령 확인까지는 아무 파일도 바꾸지 않는다. 복사는 OrganizePlan에서 폴더 선택·최종 확인·승인 뒤에만 한다.
 export const ORGANIZE_EXAMPLE = '네트워크프로그래밍 과제 관련된 내용들을 하나의 폴더 모아서 바탕화면에 놔줘'
 
 export function CommandFlow({ initial = '', onClose }: { initial?: string; onClose: () => void }) {
@@ -89,33 +89,7 @@ export function CommandFlow({ initial = '', onClose }: { initial?: string; onClo
           </div>
         </form>
       )}
-      {plan && (
-        <div data-testid="organize-plan">
-          <p>
-            <strong>{plan.topic}</strong> 기준으로 실제 파일 {plan.targets.length}개를 찾았습니다.
-          </p>
-          <div className="setup-note">원본은 그대로 두고 복사본만 만듭니다. 새 폴더 이름은 {plan.output_folder}입니다. 이 계획은 10분 동안 유효합니다.</div>
-          <div style={{ maxHeight: 220, overflow: 'auto', marginTop: 14 }} aria-label="복사할 파일">
-            {plan.targets.length ? (
-              plan.targets.map((t) => (
-                <div className="field-value" key={t.id}>
-                  • {t.relative_path} <span className="section-sub">{t.size_bytes ? formatBytes(t.size_bytes) : ''}</span>
-                </div>
-              ))
-            ) : (
-              <p className="section-sub">일치하는 파일이 없습니다. 다른 표현으로 다시 입력하세요.</p>
-            )}
-          </div>
-          <div className="modal-actions">
-            <button type="button" className="ghost-btn" onClick={() => setPlan(null)}>
-              명령 고치기
-            </button>
-            <button className="primary-btn" disabled title="대상 폴더 선택과 복사는 다음 단계에서 연결됩니다">
-              대상 폴더 선택
-            </button>
-          </div>
-        </div>
-      )}
+      {plan && <OrganizePlan plan={plan} onEdit={() => setPlan(null)} onClose={onClose} />}
     </Modal>
   )
 }

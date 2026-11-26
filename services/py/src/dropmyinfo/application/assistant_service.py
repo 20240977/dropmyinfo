@@ -63,6 +63,20 @@ class AssistantRepository(Protocol):
 
     async def set_plan_state(self, plan_id: UUID, state: str) -> None: ...
 
+    async def get_run(self, run_id: UUID) -> dict[str, Any] | None: ...
+
+    async def record_result(
+        self,
+        run_id: UUID,
+        item_id: UUID,
+        status: str,
+        written_name: str | None,
+        sha256: str | None,
+        error: str | None,
+    ) -> None: ...
+
+    async def finish_run(self, run_id: UUID, state: str, now: datetime) -> None: ...
+
 
 Search = Callable[[str, int], Awaitable[Any]]
 
@@ -153,6 +167,47 @@ class AssistantService:
             "output_folder": folder,
             "item_ids": [str(i) for i in row.item_ids],
         }
+
+    # ── 실행 기록 (Phase 35, FR-AST-004·009): 복사는 브라우저가 하고 서버는 파일별 결과만 남긴다 ──
+
+    async def get_run(self, run_id: UUID) -> dict[str, Any]:
+        run = await self._repo.get_run(run_id)
+        if run is None:
+            raise AssistantError("RUN_NOT_FOUND", "정리 실행 기록을 찾을 수 없습니다.", 404)
+        return run
+
+    async def record_result(
+        self,
+        run_id: UUID,
+        item_id: UUID,
+        status: str,
+        written_name: str | None,
+        sha256: str | None,
+        error_code: str | None,
+    ) -> None:
+        run = await self.get_run(run_id)
+        if run["state"] not in ("approved", "running", "partial", "failed"):  # 실패 항목 재시도 허용
+            raise AssistantError("RUN_CLOSED", "이미 끝난 정리 실행입니다.", 409)
+        if str(item_id) not in run["item_ids"]:
+            raise AssistantError("RUN_ITEM_NOT_IN_PLAN", "승인한 계획에 없는 자료입니다.", 400)
+        if status not in ("copied", "skipped_same", "failed"):
+            raise AssistantError("RUN_BAD_STATUS", "알 수 없는 결과입니다.", 400)
+        name = (written_name or "").strip()
+        if status != "failed" and (not name or "/" in name or "\\" in name or name in (".", "..")):
+            raise AssistantError("RUN_BAD_NAME", "파일 이름이 올바르지 않습니다.", 400)
+        await self._repo.record_result(
+            run_id, item_id, status, name or None, (sha256 or None), (error_code or "")[:60] or None
+        )
+
+    async def complete_run(self, run_id: UUID) -> dict[str, Any]:
+        run = await self.get_run(run_id)
+        results = run["results"]
+        failed = sum(1 for r in results if r["status"] == "failed")
+        done = sum(1 for r in results if r["status"] in ("copied", "skipped_same"))
+        missing = len(run["item_ids"]) - len(results)
+        state = "completed" if failed == 0 and missing == 0 else ("failed" if done == 0 else "partial")
+        await self._repo.finish_run(run_id, state, self._clock())
+        return await self.get_run(run_id)
 
     async def _current_hash(self, row: PlanRow) -> str:
         versions = await self._repo.current_versions(row.item_ids)

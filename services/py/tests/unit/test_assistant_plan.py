@@ -120,3 +120,74 @@ def test_only_organize_copy_makes_plans() -> None:
     with pytest.raises(AssistantError):
         asyncio.run(s.create_plan("search", "과제"))
     assert s.interpret("rm -rf /")["intent"] == "unsupported"
+
+
+# ── 실행 기록 (Phase 35) ────────────────────────────────
+
+
+class RunRepo(Repo):
+    def __init__(self, versions: dict[UUID, UUID]) -> None:
+        super().__init__(versions)
+        self.run: dict[str, Any] | None = None
+        self.items: dict[UUID, dict[str, Any]] = {}
+
+    async def approve(
+        self, plan_id: UUID, expect: str, run_id: UUID, key: str, d: str, f: str, now: datetime
+    ) -> bool:
+        ok = await super().approve(plan_id, expect, run_id, key, d, f, now)
+        if ok:
+            p = self.plans[plan_id]
+            self.run = {"id": str(run_id), "state": "approved", "item_ids": [str(i) for i in p.item_ids]}
+        return ok
+
+    async def get_run(self, run_id: UUID) -> dict[str, Any] | None:
+        if self.run is None or self.run["id"] != str(run_id):
+            return None
+        return {**self.run, "results": [{"item_id": str(k), **v} for k, v in self.items.items()]}
+
+    async def record_result(
+        self, run_id: UUID, item_id: UUID, status: str, name: Any, sha: Any, err: Any
+    ) -> None:
+        self.items[item_id] = {"status": status, "written_name": name}
+        assert self.run is not None
+        self.run["state"] = "running"
+
+    async def finish_run(self, run_id: UUID, state: str, now: datetime) -> None:
+        assert self.run is not None
+        self.run["state"] = state
+
+
+def run_setup() -> tuple[AssistantService, RunRepo, list[UUID], dict[str, Any]]:
+    a, b = uuid4(), uuid4()
+    repo = RunRepo({a: uuid4(), b: uuid4()})
+
+    async def search(topic: str, limit: int) -> Any:
+        return outcome([a, b], [])
+
+    s = AssistantService(search, repo, Clock())
+    plan = asyncio.run(s.create_plan("organize_copy", "과제"))
+    run = asyncio.run(s.approve(UUID(plan["id"]), plan["plan_hash"], "바탕 화면"))
+    return s, repo, [a, b], run
+
+
+def test_results_only_for_plan_items_and_safe_names() -> None:
+    s, _repo, (a, _b), run = run_setup()
+    rid = UUID(run["run_id"])
+    with pytest.raises(AssistantError) as e:
+        asyncio.run(s.record_result(rid, uuid4(), "copied", "x.pdf", None, None))
+    assert e.value.code == "RUN_ITEM_NOT_IN_PLAN"
+    for bad in ("../x.pdf", "a\\b.pdf", "..", ""):
+        with pytest.raises(AssistantError) as e2:
+            asyncio.run(s.record_result(rid, a, "copied", bad, None, None))
+        assert e2.value.code == "RUN_BAD_NAME"
+
+
+def test_partial_then_retry_failed_completes() -> None:
+    s, repo, (a, b), run = run_setup()
+    rid = UUID(run["run_id"])
+    asyncio.run(s.record_result(rid, a, "copied", "과제.pdf", "0" * 64, None))
+    asyncio.run(s.record_result(rid, b, "failed", None, None, "NotAllowedError"))
+    assert asyncio.run(s.complete_run(rid))["state"] == "partial"
+    asyncio.run(s.record_result(rid, b, "copied", "과제_2.pdf", "1" * 64, None))  # 실패 항목만 다시
+    assert asyncio.run(s.complete_run(rid))["state"] == "completed"
+    assert repo.items[b]["status"] == "copied"

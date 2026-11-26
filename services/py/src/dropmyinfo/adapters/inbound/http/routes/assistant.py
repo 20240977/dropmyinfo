@@ -68,3 +68,37 @@ async def approve_plan(request: Request, plan_id: UUID, body: ApproveIn) -> dict
         svc(request).approve(plan_id, body.plan_hash, body.destination_label)
     )
     return result
+
+
+# --- 정리 복사 실행 기록 (Phase 35) ---
+
+
+class ResultIn(BaseModel):
+    item_id: UUID
+    status: Literal["copied", "skipped_same", "failed"]
+    written_name: str | None = Field(default=None, max_length=255)
+    sha256: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
+    error_code: str | None = Field(default=None, max_length=60)
+
+
+@router.get("/assistant/runs/{run_id}")
+async def get_run(request: Request, run_id: UUID) -> dict[str, Any]:
+    result: dict[str, Any] = await _guard(svc(request).get_run(run_id))
+    return result
+
+
+@router.post("/assistant/runs/{run_id}/results", status_code=204)
+async def run_result(request: Request, run_id: UUID, body: ResultIn) -> None:
+    """브라우저가 파일 하나를 쓰거나(copied) 같은 파일이 이미 있거나(skipped_same) 실패(failed)했을 때 보고한다."""
+    await _guard(
+        svc(request).record_result(
+            run_id, body.item_id, body.status, body.written_name, body.sha256, body.error_code
+        )
+    )
+
+
+@router.post("/assistant/runs/{run_id}/complete")
+async def complete_run(request: Request, run_id: UUID) -> dict[str, Any]:
+    """결과를 모아 completed·partial·failed로 닫는다. 실패 항목은 같은 run_key로 다시 시도할 수 있다."""
+    result: dict[str, Any] = await _guard(svc(request).complete_run(run_id))
+    return result
