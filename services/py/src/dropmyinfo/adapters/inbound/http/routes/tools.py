@@ -190,12 +190,19 @@ async def system_status(request: Request) -> dict[str, Any]:
         results = await asyncio.gather(*(_probe(client, url) for _, _, url in probes))
     for (key, label, _), (state, detail) in zip(probes, results, strict=True):
         services.append({"key": key, "label": label, "state": state, "detail": detail})
+    # PC 실측값은 호스트 에이전트에서 (Phase 41). 없거나 멈추면 null이고 화면은 브라우저 정보만 보인다
+    agent_state, live = await ctx.service("host_agent").metrics()
     return {
         "measured_at": ctx.clock().isoformat(),
         "services": services,
         "active_jobs": active_jobs,
-        "cpu_percent": None,  # 로컬 에이전트 연결 후 제공 (프로토타입 문구)
-        "memory_percent": None,
+        "agent": {"state": agent_state, "measured_at": live.get("measured_at") if live else None},
+        "cpu_percent": live.get("cpu_percent") if live else None,
+        "memory_percent": live["memory"]["percent"] if live else None,
+        "memory": live.get("memory") if live else None,
+        "disks": live.get("disks") if live else None,
+        "containers": live.get("docker") if live else None,
+        "bitlocker": live.get("bitlocker") if live else None,
     }
 
 
@@ -207,7 +214,9 @@ async def capabilities(request: Request) -> dict[str, Any]:
                 text("SELECT count(*) FROM assistant_runs WHERE state IN ('completed','partial')")
             )
         ).scalar()
+    agent_state, _live = await request.app.state.ctx.service("host_agent").metrics()
     return {
+        "live_metrics": agent_state == "ok",
         "allowed_operations": ALLOWED_OPERATIONS,
         "policies": {
             "shell": "blocked",

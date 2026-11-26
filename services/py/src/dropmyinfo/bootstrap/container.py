@@ -12,6 +12,7 @@ from dropmyinfo.adapters.outbound.ai.bridge_client import BridgeClient
 from dropmyinfo.adapters.outbound.blobstore.filesystem import FileSystemBlobStore
 from dropmyinfo.adapters.outbound.embedding.client import HttpEmbeddingProvider
 from dropmyinfo.adapters.outbound.filetype import MagicFileTypeDetector
+from dropmyinfo.adapters.outbound.host_agent import HostAgentClient
 from dropmyinfo.adapters.outbound.postgres.ai_repo import (
     PgAiRepository,
     PgAnalysisQueries,
@@ -106,6 +107,7 @@ def build_context(settings: Settings, job_queue: JobQueue | None = None) -> AppC
             "job_secrets": JobSecrets(),
             "item_queries": ItemQueries(engine, settings.data_dir / "previews"),
             "graph_queries": GraphQueries(engine),
+            "host_agent": HostAgentClient(settings.config_dir),
             "sync_engine": sync_engine(settings.sqlalchemy_url()),
             "assistant": AssistantService(plan_search, PgAssistantRepository(engine), utc_now),
             "item_content": ItemContentQueries(engine),

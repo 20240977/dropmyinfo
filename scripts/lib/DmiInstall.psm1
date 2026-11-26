@@ -31,7 +31,32 @@ function Initialize-DmiDataRoot {
         $pw = ([Convert]::ToBase64String($bytes) -replace '[+/=]', 'x')
         [IO.File]::WriteAllText($dbPassword, $pw, [Text.UTF8Encoding]::new($false))
     }
+    # 호스트 에이전트 페어링 토큰 (Phase 41): api 컨테이너만 이 값으로 에이전트를 부른다
+    $agentToken = Join-Path $Root 'config\agent-token'
+    if (-not (Test-Path -LiteralPath $agentToken)) {
+        $bytes = New-Object byte[] 32
+        [Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($bytes)
+        $tok = -join ($bytes | ForEach-Object { $_.ToString('x2') })
+        [IO.File]::WriteAllText($agentToken, $tok, [Text.UTF8Encoding]::new($false))
+    }
     return (Get-Content -LiteralPath $install -Raw -Encoding utf8 | ConvertFrom-Json)
+}
+
+function Start-DmiHostAgent {
+    <# 호스트 에이전트를 창 없이 띄운다. 이미 응답하면 그대로 둔다. 실행 파일이 없으면 건너뛴다(PC 실측 없이 동작). #>
+    param([Parameter(Mandatory)][string]$Root, [Parameter(Mandatory)][string]$Repo)
+    $token = Join-Path $Root 'config\agent-token'
+    $exe = @((Join-Path $Repo 'services\host-agent\dist\dmi-host-agent.exe'), (Join-Path $Repo 'dmi-host-agent.exe')) | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
+    if (-not $exe) { return 'missing' }
+    try {
+        $h = @{ Authorization = 'Bearer ' + (Get-Content -LiteralPath $token -Raw).Trim() }
+        $null = Invoke-RestMethod -Uri 'http://127.0.0.1:17833/v1/health' -Headers $h -TimeoutSec 2
+        return 'running'
+    } catch { }
+    # 다른 데이터 루트의 토큰으로 떠 있는 옛 에이전트는 멈추고 새로 띄운다
+    Get-Process -Name 'dmi-host-agent' -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+    Start-Process -FilePath $exe -ArgumentList @('--token-file', "`"$token`"") -WindowStyle Hidden | Out-Null
+    return 'started'
 }
 
 function Read-DmiEnvFile {
@@ -57,4 +82,4 @@ function ConvertTo-DmiComposePath {
     return ($Path -replace '\\', '/').TrimEnd('/')
 }
 
-Export-ModuleMember -Function Initialize-DmiDataRoot, Read-DmiEnvFile, Write-DmiEnvFile, ConvertTo-DmiComposePath
+Export-ModuleMember -Function Initialize-DmiDataRoot, Read-DmiEnvFile, Write-DmiEnvFile, ConvertTo-DmiComposePath, Start-DmiHostAgent

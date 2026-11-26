@@ -169,5 +169,8 @@ while ((Get-Date) -lt $deadline) {
     Start-Sleep -Seconds 2
 }
 if (-not $ready) { Write-Host '서비스가 제시간에 준비되지 않았습니다. docker compose logs 로 확인하세요.' -ForegroundColor Red; exit 1 }
+# 9. 호스트 에이전트 (PC 실측값). 없거나 멈춰도 앱은 그대로 동작한다
+$agent = Start-DmiHostAgent -Root $root -Repo $repo
+if ($agent -eq 'missing') { Write-Host 'PC 실측 에이전트가 없습니다(PC 상태 카드는 브라우저 정보만 보입니다).' -ForegroundColor Yellow }
 Write-Host 'DropMyInfo가 준비되었습니다: http://127.0.0.1:17831' -ForegroundColor Green
 if (-not $NoBrowser) { Start-Process 'http://127.0.0.1:17831' }

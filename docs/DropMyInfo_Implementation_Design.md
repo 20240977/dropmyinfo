@@ -1119,6 +1119,21 @@ item_score  = max(chunk_score) + 0.3 × second_best(chunk_score)
 - 오류 분석은 고정 문장만 돌려준다. 입력을 응답에 되돌리지 않으므로 로그 속 `<script>`·명령이 화면에 다시 그려지지 않는다.
 - `/system/status`는 DB·큐·임베딩·OCR·Tika를 각각 1.5초 제한으로 확인한다. CPU·메모리 사용률은 `null`이고, 화면에는 '로컬 에이전트 연결 후 제공'으로 보인다.
 
+### 13.3 호스트 에이전트 (Phase 41, FR-AST-005·008, NFR-SEC-010)
+
+- `services/host-agent/dmi_agent.py`: 표준 라이브러리 HTTP 서버와 psutil로 만든다. PyInstaller로 창 없는 단일 실행 파일(`dist/dmi-host-agent.exe`, 약 9MB)을 만든다. Windows에서 직접 돌고, `127.0.0.1:17833`에만 연다.
+- 페어링 토큰: `start.ps1`(`Initialize-DmiDataRoot`)이 데이터 루트 `config/agent-token`(64자 16진수)을 만든다. api 컨테이너만 `/data/config/agent-token`을 읽어 `host.docker.internal:17833`으로 부른다. Docker Desktop은 Windows 127.0.0.1에 열린 포트로 이어 준다. compose에는 `extra_hosts: host-gateway`를 명시했다.
+- 거부 규칙:
+  - 토큰이 없거나 틀리면 401(상수 시간 비교).
+  - `Origin` 헤더가 있으면 403. 브라우저에서 온 요청은 토큰이 있어도 받지 않는다.
+  - `/v1/health`·`/v1/metrics` 외 경로는 404, 쓰기 메서드는 405다.
+  - 요청 내용은 기록하지 않는다.
+- 포트 사칭 방지: Windows는 `SO_REUSEADDR`이면 다른 프로그램이 같은 포트를 함께 열 수 있다. 개발 중 실제로 시험용 파이썬 서버가 같은 포트에서 대신 응답했다. 그러면 api가 보낸 토큰을 가로챌 수 있으므로 `SO_EXCLUSIVEADDRUSE`로 단독 사용한다.
+- 측정 항목: CPU·메모리·디스크(psutil), DropMyInfo 컨테이너 상태(`docker ps`), 시스템 드라이브 BitLocker(`Get-BitLockerVolume`). BitLocker는 관리자 권한이 없으면 `unknown`이다. 확인에 몇 초 걸려 백그라운드에서 10분마다 갱신한다.
+- 비교 결과(2026-11-27): 메모리 89.7% 대 Windows 89.7%, C 드라이브 74.3% 대 74.3%. CPU는 순간값이라 시점마다 크게 흔들린다(같은 시점 비교 불가).
+- `start.ps1`은 기동 마지막에 `Start-DmiHostAgent`를 부른다. 응답하면 그대로 두고, 아니면 옛 프로세스를 멈추고 창 없이 띄운다. 실행 파일이 없으면 건너뛴다.
+- api의 `HostAgentClient`(4초 제한)가 `/system/status`에 `agent.state`(ok·down·no_token·rejected)와 실측값을 넣고, `/system/capabilities`에 `live_metrics`를 넣는다. PC 상태 카드는 실측값을 보여 주고, 에이전트가 멈추면 안내로 바뀐다. 다른 기능은 영향이 없다.
+
 ---
 
 ## 14. 지식 탐험 구현

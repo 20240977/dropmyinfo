@@ -49,6 +49,8 @@ services:
     <<: *py
     command: ["dropmyinfo", "serve"]
     networks: [frontend, backend]
+    # 호스트 에이전트(Windows 127.0.0.1:17833)를 부른다. Docker Desktop은 기본 제공, 다른 환경을 위해 명시
+    extra_hosts: ["host.docker.internal:host-gateway"]
     mem_limit: 512m
     depends_on:
       postgres: { condition: service_healthy }

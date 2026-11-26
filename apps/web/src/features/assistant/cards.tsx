@@ -23,6 +23,11 @@ type SystemStatus = {
   active_jobs: number | null
   cpu_percent: number | null
   memory_percent: number | null
+  agent?: { state: 'ok' | 'down' | 'no_token' | 'rejected'; measured_at: string | null }
+  memory?: { total: number; available: number; percent: number } | null
+  disks?: Array<{ mount: string; total: number; free: number; percent: number }> | null
+  containers?: Array<{ name: string; state: string; health: string }> | null
+  bitlocker?: { drive: string; status: 'on' | 'off' | 'unknown'; reason: string } | null
 }
 type Capabilities = {
   allowed_operations: Array<{ key: string; label: string; effect: string }>
@@ -80,19 +85,55 @@ export function SummaryCard() {
   )
 }
 
+const AGENT_NOTE: Record<string, string> = {
+  down: 'PC 실측 에이전트가 멈춰 있어 브라우저가 공개한 정보만 보여 줍니다. scripts\\start.ps1을 다시 실행하면 켜집니다.',
+  no_token: 'PC 실측 에이전트가 아직 설정되지 않았습니다. scripts\\start.ps1을 실행하면 준비됩니다.',
+  rejected: 'PC 실측 에이전트가 다른 설정으로 떠 있습니다. scripts\\start.ps1을 다시 실행하세요.',
+}
+
 export function PerformanceCard() {
   const nav = navigator as Navigator & { deviceMemory?: number }
   const { data, isLoading, refetch, isFetching } = useQuery({ queryKey: ['system-status'], queryFn: () => api<SystemStatus>('/system/status') })
+  const live = data?.agent?.state === 'ok'
   return (
     <div className="card panel">
       <h2 className="section-title">PC 상태 분석</h2>
-      <p className="section-sub">브라우저가 실제로 공개한 정보와 DropMyInfo 서비스 상태만 표시합니다. CPU·RAM 실시간 사용률은 로컬 에이전트 연결 후 제공됩니다.</p>
-      <div className="field-list">
+      <p className="section-sub">
+        {live
+          ? 'PC 실측 에이전트가 이 PC에서 직접 잰 값입니다. 에이전트는 이 PC 안에서만 응답합니다.'
+          : '브라우저가 실제로 공개한 정보와 DropMyInfo 서비스 상태만 표시합니다. CPU·RAM 실시간 사용률은 로컬 에이전트 연결 후 제공됩니다.'}
+      </p>
+      {data?.agent && !live && AGENT_NOTE[data.agent.state] && (
+        <div className="setup-note" role="status" data-testid="agent-note">
+          {AGENT_NOTE[data.agent.state]}
+        </div>
+      )}
+      <div className="field-list" data-testid="pc-metrics">
         <Row label="논리 프로세서" value={nav.hardwareConcurrency || '제공하지 않음'} />
         <Row label="브라우저 제공 메모리 등급" value={nav.deviceMemory ? `${nav.deviceMemory}GB 이상` : '브라우저에서 제공하지 않음'} />
         <Row label="온라인 상태" value={nav.onLine ? '연결됨' : '오프라인'} />
-        <Row label="CPU 사용률" value={data?.cpu_percent ?? '로컬 에이전트 연결 후 제공'} />
-        <Row label="메모리 사용률" value={data?.memory_percent ?? '로컬 에이전트 연결 후 제공'} />
+        <Row label="CPU 사용률" value={data?.cpu_percent != null ? `${data.cpu_percent}%` : '로컬 에이전트 연결 후 제공'} />
+        <Row
+          label="메모리 사용률"
+          value={
+            data?.memory_percent != null && data.memory
+              ? `${data.memory_percent}% (${formatBytes(data.memory.total - data.memory.available)} / ${formatBytes(data.memory.total)})`
+              : '로컬 에이전트 연결 후 제공'
+          }
+        />
+        {live && data?.disks?.map((d) => <Row key={d.mount} label={`디스크 ${d.mount}`} value={`${d.percent}% 사용 · ${formatBytes(d.free)} 남음`} />)}
+        {live && data?.bitlocker && (
+          <Row
+            label={`BitLocker (${data.bitlocker.drive})`}
+            value={
+              data.bitlocker.status === 'on'
+                ? '켜짐'
+                : data.bitlocker.status === 'off'
+                  ? '꺼짐'
+                  : `확인 못 함${data.bitlocker.reason ? ` (${data.bitlocker.reason})` : ''}`
+            }
+          />
+        )}
       </div>
       <h3 className="section-title" style={{ marginTop: 16, fontSize: '.95rem' }}>
         DropMyInfo 서비스
@@ -108,10 +149,13 @@ export function PerformanceCard() {
             </div>
           ))}
           <Row label="진행 중인 작업" value={data?.active_jobs ?? '확인하지 못함'} />
+          {live && data?.containers && (
+            <Row label="실행 중인 컨테이너" value={`${data.containers.filter((c) => c.state === 'running').length} / ${data.containers.length}`} />
+          )}
         </div>
       )}
       <p className="section-sub" style={{ marginTop: 10 }}>
-        측정 시각 {formatDate(data?.measured_at)}{' '}
+        측정 시각 {formatDate(data?.agent?.measured_at ?? data?.measured_at)}{' '}
         <button className="text-link" disabled={isFetching} onClick={() => void refetch()}>
           다시 측정
         </button>
