@@ -1,0 +1,8 @@
+{
+  "name": "dropmyinfo-chatgpt-bridge",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "Sign in with ChatGPT 브리지 (내부 API 계약: docs/contracts/chatgpt-bridge-internal.md)",
+  "engines": { "node": ">=22" }
+}

@@ -70,3 +70,18 @@
 - `event: error` `data: {"code": "AI_LIMITED", "message": "…", "retryable": false}` (스트림 도중 한도 등)
 
 연결 전 오류는 스트림을 열지 않고 위 오류 본문과 HTTP 상태로 돌려준다.
+
+## 5. 계약 테스트 실행 방법
+
+브리지 내부 API는 `backend` 망에만 있어 호스트에서 바로 부를 수 없다. 임시 컨테이너를 그 망에 붙여 실행한다.
+
+```bash
+docker run -d --name dmi-contract python:3.12.8-slim-bookworm sleep 3600
+docker exec dmi-contract pip install -q httpx==0.28.1 pytest==8.3.4   # 기본 망에서 설치
+docker network connect dropmyinfo_backend dmi-contract
+docker cp services/py/tests/contract/test_bridge_contract.py dmi-contract:/t.py
+docker exec -e DMI_BRIDGE_URL=http://chatgpt-bridge:8300 -e DMI_INTERNAL_TOKEN="$(cat <데이터 루트>/config/app-secret.key)" dmi-contract python -m pytest -q /t.py
+docker rm -f dmi-contract
+```
+
+Phase 26 결과(2026-11-26): 연결 전 5 통과·2 건너뜀, 실제 계정 연결 후 6 통과·1 건너뜀(이미 연결되어 새 로그인 시작 검사 생략). 브리지 로그에 토큰·인증 URL 없음.

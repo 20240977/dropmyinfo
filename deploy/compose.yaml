@@ -20,6 +20,7 @@ x-py: &py
     DMI_TIKA_URL: http://tika:9998
     DMI_OCR_URL: http://ocr:8100
     DMI_EMBED_URL: http://embedding:8200
+    DMI_BRIDGE_URL: http://chatgpt-bridge:8300
   volumes:
     - ${DMI_DATA_ROOT:?start.ps1로 실행하세요}/config:/data/config
     - ${DMI_DATA_ROOT}/originals:/data/originals
@@ -135,6 +136,24 @@ services:
       timeout: 6s
       retries: 3
       start_period: 30s
+
+  chatgpt-bridge:
+    image: dropmyinfo-bridge:${DMI_VERSION:-dev}
+    build: { context: ../services/chatgpt-bridge }
+    restart: unless-stopped
+    # 로그인 콜백만 호스트 루프백에 연다. 내부 API(8300)는 backend 망에서만 접근
+    ports: ["127.0.0.1:17832:17833"]
+    networks: [backend, egress]
+    mem_limit: 256m
+    volumes:
+      - ${DMI_DATA_ROOT}/auth:/data/auth
+      - ${DMI_DATA_ROOT}/auth/bridge-secret.key:/run/dmi/bridge.key:ro
+      - ${DMI_DATA_ROOT}/config/app-secret.key:/run/dmi/app-secret.key:ro
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8300/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
 
 networks:
   frontend: {}
