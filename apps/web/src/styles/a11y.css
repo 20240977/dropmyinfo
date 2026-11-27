@@ -1,0 +1,34 @@
+/* 접근성 보정 (Phase 45, NFR-UX, WCAG 2.1 AA 글자 대비 4.5:1).
+   프로토타입 색 가운데 글자 대비가 기준에 못 미치는 것만 가장 가까운 기준 통과 색으로 바꾼다.
+   배경·아이콘·버튼 색은 그대로 두고 글자 색만 바꾼다. */
+:root {
+  --muted: #5f6a80; /* #69758c: 회색 면(#f0f3f9) 위 4.17 → 4.89 */
+  --faint: #69758c; /* #929caf: 흰 바탕 2.76 → 4.64 */
+}
+.nav-section-label { color: #8a95aa; } /* 어두운 사이드바 위 3.92 → 6.04 */
+.file-thumb { color: #5a4ee0; } /* 4.48 → 5.13 */
+.file-thumb.image { color: #137a5a; } /* 2.75 → 4.78 */
+.file-thumb.web { color: #2c5bd8; } /* 3.55 → 5.27 */
+.state.partial { color: #86620a; } /* 4.47 → 5.24 */
+.pipeline-step.error { color: #b83447; } /* 4.18 → 5.80 */
+mark { color: var(--text); }
+.page-thumb { color: var(--muted); } /* #7a8496: 흰 바탕 3.9 → 5.44 */
+
+/* 터치 기기: 누르는 대상은 44×44px 이상 (WCAG 2.5.5, UI-8). 마우스 화면(프로토타입 비교)은 바꾸지 않는다 */
+@media (pointer: coarse) {
+  button, .soft-btn, .primary-btn, .ghost-btn, .icon-btn, .text-link, .filter-tab, .tab, .nav-item, select, .input {
+    min-height: 44px;
+  }
+  .icon-btn, .mobile-menu { min-width: 44px; }
+  .text-link { display: inline-flex; align-items: center; }
+  .global-search { height: auto; min-height: 46px; }
+  .global-search input { min-height: 44px; }
+  .hero-query input, .hero-query .primary-btn { min-height: 44px; }
+  .item-title { display: inline-flex; align-items: center; min-height: 44px; } /* 표 안 자료 이름 링크 */
+  .settings-nav button { min-height: 44px; min-width: 44px; } /* 좁은 화면의 설정 탭(가로 목록) */
+  .location, .compare-pick { display: inline-flex; align-items: center; min-height: 44px; min-width: 44px; } /* 검색 결과 위치 링크·비교 체크(라벨 전체가 누르는 영역) */
+}
+
+/* 반응형 보정 (Phase 45): 좁은 화면에서 가로 스크롤이 생기지 않게 한다 */
+.job-board > * { min-width: 0; } /* 6단계 파이프라인(가로 스크롤 영역)이 카드를 화면보다 넓히지 않게 */
+.table-wrap { overflow-x: auto; position: relative; } /* 360px: 표는 상자 안에서만 가로로 밀고, 표 안 화면 낭독기용 글자(absolute)도 상자 밖으로 나가지 않게 */

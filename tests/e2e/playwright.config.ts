@@ -12,5 +12,7 @@ export default defineConfig({
     timezoneId: 'Asia/Seoul',
     colorScheme: 'light',
     reducedMotion: 'reduce',
+    // DMI_CHANNEL=msedge 이면 설치된 Microsoft Edge로 실행한다(Phase 45 Chrome·Edge 확인)
+    channel: process.env.DMI_CHANNEL || undefined,
   },
 })

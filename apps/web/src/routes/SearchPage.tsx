@@ -45,6 +45,8 @@ function ResultCard({
       data-result-id={item.id}
       onClick={onSelect}
       onKeyDown={(e) => {
+        // 카드 안의 링크·체크박스에서 누른 Enter는 그 요소의 동작으로 둔다(키보드로 위치 링크를 열 수 있게, Phase 45)
+        if (e.target !== e.currentTarget) return
         if (e.key === 'Enter' || e.key === ' ') {
           e.preventDefault()
           onSelect()
@@ -199,23 +201,26 @@ export function SearchPage() {
         )
       }
       actions={
-        <div className="filter-tabs" role="tablist">
-          <button role="tab" aria-selected={mode === 'results'} className={`filter-tab ${mode === 'results' ? 'active' : ''}`} onClick={() => update({ mode: null })}>
-            자료 찾기
-          </button>
-          <button role="tab" aria-selected={mode === 'answer'} className={`filter-tab ${mode === 'answer' ? 'active' : ''}`} onClick={() => update({ mode: 'answer' })}>
-            AI로 질문
-          </button>
-          {picked.length >= 2 && (
-            <button
-              role="tab"
-              aria-selected={mode === 'compare'}
-              className={`filter-tab ${mode === 'compare' ? 'active' : ''}`}
-              onClick={() => update({ mode: 'compare' })}
-            >
-              자료 비교 {picked.length}
+        <div className="filter-tabs">
+          {/* 탭 목록에는 탭만 둔다(접근성). display: contents라 배치는 그대로다. 관계도 링크는 탭이 아니라 밖에 둔다 */}
+          <div role="tablist" aria-label="검색 보기" style={{ display: 'contents' }}>
+            <button role="tab" aria-selected={mode === 'results'} className={`filter-tab ${mode === 'results' ? 'active' : ''}`} onClick={() => update({ mode: null })}>
+              자료 찾기
             </button>
-          )}
+            <button role="tab" aria-selected={mode === 'answer'} className={`filter-tab ${mode === 'answer' ? 'active' : ''}`} onClick={() => update({ mode: 'answer' })}>
+              AI로 질문
+            </button>
+            {picked.length >= 2 && (
+              <button
+                role="tab"
+                aria-selected={mode === 'compare'}
+                className={`filter-tab ${mode === 'compare' ? 'active' : ''}`}
+                onClick={() => update({ mode: 'compare' })}
+              >
+                자료 비교 {picked.length}
+              </button>
+            )}
+          </div>
           {q && !!data?.total && (
             <Link className="filter-tab" to={`/explore?q=${encodeURIComponent(q)}`}>
               관계도로 보기

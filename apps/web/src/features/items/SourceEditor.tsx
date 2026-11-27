@@ -35,7 +35,7 @@ export function SourceEditor({
           />
           <span>{item.item_kind === 'markdown' ? 'Markdown 원문' : '직접 작성 메모'}</span>
         </div>
-        <span aria-live="polite">{body.length.toLocaleString()}자</span>
+        <span>{body.length.toLocaleString()}자</span>
       </div>
       <textarea
         id="source-note-editor"

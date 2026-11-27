@@ -7,6 +7,7 @@ import { EmptyState, FieldRow, PageHead } from '../components/common'
 import { useFileActions } from '../features/ingest/fileActions'
 import { formatElapsed, useJobs, type JobCard } from '../features/items/api'
 import { RetryModal } from '../features/jobs/RetryModal'
+import { StageAnnouncer } from '../features/jobs/StageAnnouncer'
 import { Shell } from '../shell/Shell'
 import { useUi } from '../state/ui'
 
@@ -144,7 +145,8 @@ export function JobsPage() {
           <small>가상 통계 없음</small>
         </div>
       </section>
-      <div className="job-board" aria-live="polite">
+      <StageAnnouncer jobs={data?.jobs ?? []} />
+      <div className="job-board">
         {data?.jobs.length ? (
           data.jobs.map((j) => <JobCardView key={j.job_id} job={j} onRetry={setRetry} />)
         ) : (
