@@ -8,6 +8,7 @@
 from __future__ import annotations
 
 import threading
+import time
 from collections.abc import Callable, Mapping
 from datetime import datetime, timedelta
 from uuid import UUID
@@ -102,6 +103,7 @@ class PipelineRunner:
                 partial = partial or prior is Outcome.PARTIAL
                 unsupported = unsupported or prior is Outcome.UNSUPPORTED
                 continue
+            t0 = time.monotonic()
             try:
                 result = handler(ctx)
             except StepError as err:
@@ -123,7 +125,12 @@ class PipelineRunner:
                     job.version_id,
                     step,
                     version,
-                    {**result.output_ref, "outcome": result.outcome.value},
+                    # 단계별 처리 시간 지표(Phase 46): 시스템 상태 화면이 최근 평균을 보여 준다
+                    {
+                        **result.output_ref,
+                        "outcome": result.outcome.value,
+                        "duration_ms": round((time.monotonic() - t0) * 1000),
+                    },
                     self._clock(),
                 )
             if result.outcome in _TERMINAL_OUTCOME:

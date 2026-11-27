@@ -12,6 +12,7 @@ from __future__ import annotations
 import asyncio
 import os
 import shutil
+from datetime import timedelta
 from typing import Any
 
 import httpx
@@ -164,19 +165,44 @@ async def system_status(request: Request) -> dict[str, Any]:
         async with _engine(request).connect() as conn:
             q = (
                 await conn.execute(
-                    text("SELECT count(*) FILTER (WHERE state IN ('queued','running')) AS active FROM jobs")
+                    text(
+                        "SELECT count(*) FILTER (WHERE state IN ('queued','running')) AS active, "
+                        "count(*) FILTER (WHERE state = 'failed') AS failed FROM jobs"
+                    )
                 )
             ).one()
+            # 단계별 처리 시간(최근 24시간 평균·최대, 처리 완료 단계 기준) — Phase 46 지표
+            steps = [
+                {
+                    "step": r.step,
+                    "count": int(r.n),
+                    "avg_ms": int(r.avg_ms or 0),
+                    "max_ms": int(r.max_ms or 0),
+                }
+                for r in await conn.execute(
+                    text(
+                        "SELECT step, count(*) AS n, avg((output_ref->>'duration_ms')::numeric) AS avg_ms, "
+                        "max((output_ref->>'duration_ms')::numeric) AS max_ms FROM job_step_outputs "
+                        "WHERE created_at >= :since AND output_ref ? 'duration_ms' GROUP BY step ORDER BY step"
+                    ),
+                    {"since": ctx.clock() - timedelta(hours=24)},
+                )
+            ]
         services.append({"key": "db", "label": "데이터베이스", "state": "ok", "detail": ""})
         active_jobs: int | None = int(q.active)
+        failed_jobs: int | None = int(q.failed)
     except Exception as exc:
         services.append({"key": "db", "label": "데이터베이스", "state": "down", "detail": type(exc).__name__})
-        active_jobs = None
+        active_jobs = failed_jobs = None
+        steps = []
+    queue_length: int | None = None
     try:
         import redis.asyncio as aioredis
 
         r = aioredis.from_url(ctx.service("redis_url"), socket_timeout=1.5)
         await r.ping()
+        # 큐 길이: 바로 처리할 메시지 + 미뤄 둔 메시지(재시도 대기)
+        queue_length = int(await r.llen("dramatiq:default")) + int(await r.llen("dramatiq:default.DQ"))
         await r.aclose()
         services.append({"key": "queue", "label": "작업 큐", "state": "ok", "detail": ""})
     except Exception as exc:
@@ -185,6 +211,11 @@ async def system_status(request: Request) -> dict[str, Any]:
         ("embedding", "의미 검색 모델", os.environ.get("DMI_EMBED_URL", "http://embedding:8200") + "/health"),
         ("ocr", "이미지 글자 인식", os.environ.get("DMI_OCR_URL", "http://ocr:8100") + "/health"),
         ("tika", "문서 읽기", os.environ.get("DMI_TIKA_URL", "http://tika:9998") + "/version"),
+        (
+            "bridge",
+            "ChatGPT 연결",
+            os.environ.get("DMI_BRIDGE_URL", "http://chatgpt-bridge:8300") + "/health",
+        ),
     ]
     async with httpx.AsyncClient(timeout=1.5) as client:
         results = await asyncio.gather(*(_probe(client, url) for _, _, url in probes))
@@ -196,6 +227,10 @@ async def system_status(request: Request) -> dict[str, Any]:
         "measured_at": ctx.clock().isoformat(),
         "services": services,
         "active_jobs": active_jobs,
+        "failed_jobs": failed_jobs,
+        "queue_length": queue_length,
+        "step_durations": steps,
+        "data_root": ctx.gate_snapshot.data_root if ctx.gate_snapshot else None,
         "agent": {"state": agent_state, "measured_at": live.get("measured_at") if live else None},
         "cpu_percent": live.get("cpu_percent") if live else None,
         "memory_percent": live["memory"]["percent"] if live else None,
@@ -227,3 +262,29 @@ async def capabilities(request: Request) -> dict[str, Any]:
         },
         "completed_runs": int(done or 0),
     }
+
+
+# --- 로컬 사용 이벤트 (Phase 46, PRD UI-12): 외부로 보내지 않는다 ---
+
+
+class UsageIn(BaseModel):
+    name: str = Field(min_length=1, max_length=40)
+    props: dict[str, Any] = Field(default_factory=dict)
+
+
+@router.post("/usage", status_code=204)
+async def record_usage(request: Request, body: UsageIn) -> None:
+    from dropmyinfo.adapters.inbound.http.errors import ApiError
+    from dropmyinfo.adapters.outbound.postgres.usage_store import PgUsageStore
+    from dropmyinfo.domain.usage import CLIENT_EVENTS
+
+    if body.name not in CLIENT_EVENTS or len(body.props) > 8:
+        raise ApiError(422, "USAGE_EVENT_REJECTED", "알 수 없는 사용 이벤트입니다.")
+    await PgUsageStore(_engine(request)).record(body.name, body.props, request.app.state.ctx.clock())
+
+
+@router.get("/usage/summary")
+async def usage_summary(request: Request, days: int = 30) -> dict[str, Any]:
+    from dropmyinfo.adapters.outbound.postgres.usage_store import PgUsageStore
+
+    return await PgUsageStore(_engine(request)).summary(request.app.state.ctx.clock(), max(1, min(days, 180)))

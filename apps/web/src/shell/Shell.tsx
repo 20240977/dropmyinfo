@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
+import { OutageBanner } from '../features/settings/SystemStatus'
 import { NavLink, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import { useOverview } from '../api/queries'
 import { Toasts } from '../components/common'
@@ -84,13 +85,7 @@ export function Shell({ children, wide = false }: { children: ReactNode; wide?: 
       <aside className={`sidebar ${sidebarOpen ? 'open' : ''}`} aria-label="주요 메뉴">
         <nav className="nav-group">
           {ROUTES.map(([path, icon, label]) => (
-            <NavLink
-              key={path}
-              to={path}
-              className={`nav-item ${isActive(path) ? 'active' : ''}`}
-              aria-current={isActive(path) ? 'page' : undefined}
-              title={label}
-            >
+            <NavLink key={path} to={path} className={`nav-item ${isActive(path) ? 'active' : ''}`} aria-current={isActive(path) ? 'page' : undefined} title={label}>
               <span className="nav-icon" aria-hidden="true">
                 {icon}
               </span>
@@ -128,6 +123,7 @@ export function Shell({ children, wide = false }: { children: ReactNode; wide?: 
         </div>
       </aside>
       <main className="main">
+        <OutageBanner />
         <div className={`page ${wide ? 'wide' : ''}`}>{children}</div>
       </main>
       <GlobalModals />

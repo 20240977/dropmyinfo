@@ -1,4 +1,5 @@
 import { useQuery } from '@tanstack/react-query'
+import { SystemStatusPanel } from '../features/settings/SystemStatus'
 import { useSearchParams } from 'react-router-dom'
 import { api } from '../api/client'
 import { useOverview } from '../api/queries'
@@ -119,6 +120,7 @@ function SettingsPanel({ tab }: { tab: string }) {
           <FieldRow label="실제 자료" value={`${overview.item_count}개`} />
           <FieldRow label="가상 예시 데이터" value={`${overview.demo_data_count}개`} />
         </div>
+        <SystemStatusPanel />
       </div>
     )
   const hasItems = overview.item_count > 0

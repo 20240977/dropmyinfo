@@ -1,4 +1,5 @@
-import { useEffect } from 'react'
+import { useEffect, useRef } from 'react'
+import { track } from '../api/usage'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { useOverview } from '../api/queries'
 import { EmptyState, PageHead, formatDate } from '../components/common'
@@ -27,6 +28,7 @@ function ResultCard({
   onSelect,
   picked,
   onPick,
+  rank,
 }: {
   item: SearchItem
   q: string
@@ -35,6 +37,7 @@ function ResultCard({
   onSelect: () => void
   picked: boolean
   onPick: () => void
+  rank: number
 }) {
   const first = item.matches[0]
   return (
@@ -78,7 +81,17 @@ function ResultCard({
       <div className="match-locations">
         {item.matches.length ? (
           item.matches.map((m, i) => (
-            <Link key={m.chunk_id} className="location" to={itemLink(item, q, i)} onClick={(e) => e.stopPropagation()}>
+            <Link
+              key={m.chunk_id}
+              className="location"
+              to={itemLink(item, q, i)}
+              onClick={(e) => {
+                e.stopPropagation()
+                // 결과에서 자료로 들어감(순위) + 그 결과의 원문 위치로 바로 감
+                track('search_result_opened', { rank, mode: 'results' })
+                track('source_location_opened', { location_type: String((m.location as { type?: string } | null)?.type ?? 'text') })
+              }}
+            >
               {m.location_label || '본문'}
             </Link>
           ))
@@ -139,7 +152,14 @@ function Preview({ item, q, terms }: { item: SearchItem; q: string; terms: strin
           <div className="field-value">{formatDate(item.source_modified_at ?? item.updated_at)}</div>
         </div>
       </div>
-      <button className="primary-btn" style={{ width: '100%', marginTop: 16 }} onClick={() => navigate(itemLink(item, q))}>
+      <button
+        className="primary-btn"
+        style={{ width: '100%', marginTop: 16 }}
+        onClick={() => {
+          track('search_result_opened', { rank: 0, mode: 'preview' })
+          navigate(itemLink(item, q))
+        }}
+      >
         자료 상세 보기
       </button>
     </aside>
@@ -158,6 +178,21 @@ export function SearchPage() {
   const { connectFolder, pickFiles } = useFileActions()
   const onAction = (a: 'connect-folder' | 'pick-files') => (a === 'connect-folder' ? connectFolder() : pickFiles())
   const { data, isFetching, isError } = useSearch(q, clusters, mode === 'results' && overview.item_count > 0)
+  // 검색 한 번에 한 번 기록: 결과 수·응답 시간·검색어 길이만(검색어 자체는 보내지 않는다)
+  const asked = useRef<{ key: string; at: number; sent: boolean }>({ key: '', at: 0, sent: true })
+  const searchKey = `${q}|${clusters.join(',')}`
+  if (asked.current.key !== searchKey) asked.current = { key: searchKey, at: performance.now(), sent: !q }
+  useEffect(() => {
+    if (!data || isFetching || asked.current.sent) return
+    asked.current.sent = true
+    track('search_submitted', {
+      mode: 'hybrid',
+      result_count: data.total,
+      latency_ms: Math.round(performance.now() - asked.current.at),
+      query_chars: q.length,
+      filtered: clusters.length > 0,
+    })
+  }, [data, isFetching, q, clusters.length])
   const setLast = useSearchStore((s) => s.setLastResultCount)
   const items = data?.items ?? []
   const terms = (data?.highlight_terms ?? []).join(' ')
@@ -305,7 +340,7 @@ export function SearchPage() {
             </div>
           )}
           {items.length ? (
-            items.map((item) => (
+            items.map((item, rank) => (
               <ResultCard
                 key={item.id}
                 item={item}
@@ -313,6 +348,7 @@ export function SearchPage() {
                 terms={terms}
                 selected={item.id === selected?.id}
                 onSelect={() => update({ sel: item.id }, true)}
+                rank={rank + 1}
                 picked={picked.includes(item.id)}
                 onPick={() => togglePick(item.id)}
               />

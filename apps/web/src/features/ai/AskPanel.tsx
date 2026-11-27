@@ -1,4 +1,5 @@
 import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react'
+import { track } from '../../api/usage'
 import { Link } from 'react-router-dom'
 import { api, apiEventStream, ApiError } from '../../api/client'
 import { EmptyState, formatDate } from '../../components/common'
@@ -152,6 +153,7 @@ export function AskPanel({ q, scope, compare, onShowResults }: { q: string; scop
   const evidence = prep?.evidence ?? []
   const known = new Set(evidence.map((e) => e.label))
   const cite = (label: string) => {
+    track('citation_opened', { rank: Number(label.replace(/\D/g, '')) || 0 })
     setActive(label)
     document.getElementById(`evidence-${label}`)?.scrollIntoView({ block: 'nearest' })
   }

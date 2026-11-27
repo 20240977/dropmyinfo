@@ -10,6 +10,7 @@ from uuid import UUID
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
+from dropmyinfo.adapters.outbound.postgres.usage_store import USAGE_INSERT, usage_params
 from dropmyinfo.application.ports.ingest import ExistingMatch, NewItem, UploadRecord
 
 
@@ -289,6 +290,9 @@ class PgIngestRepository:
                 conn, "job.updated", {"job_id": new.job_id, "item_id": new.item_id, "state": "queued"}
             )
             result = {"item_id": str(new.item_id), "job_id": str(new.job_id), "duplicate": False}
+            await conn.execute(
+                USAGE_INSERT, usage_params("ingest_started", {"ext": new.ext, "kind": new.item_kind}, now)
+            )
             await _mark_upload(conn, upload_id, result)
             return result
 

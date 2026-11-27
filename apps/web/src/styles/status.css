@@ -1,0 +1,3 @@
+/* 장애 안내 띠 (Phase 46). 서비스가 모두 정상이면 그리지 않는다 */
+.outage-banner { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: baseline; margin: 12px 24px 0; padding: 10px 14px; border: 1px solid #f3c2ca; border-radius: 12px; background: #fdecef; color: #8f2534; font-size: .86rem; }
+.outage-banner strong { font-weight: 750; }

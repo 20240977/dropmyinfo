@@ -12,6 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 
 from dropmyinfo.adapters.outbound.postgres.ingest_repo import add_event
 from dropmyinfo.adapters.outbound.postgres.item_edits import add_revision
+from dropmyinfo.adapters.outbound.postgres.usage_store import USAGE_INSERT, usage_params
 from dropmyinfo.application.ai_service import SendPreview
 from dropmyinfo.domain.document import location_label
 
@@ -305,6 +306,12 @@ class PgAnswerRepository:
                     if cards is not None
                     else None,
                 },
+            )
+            await conn.execute(
+                USAGE_INSERT,
+                usage_params(
+                    "answer_generated", {"kind": kind, "state": state, "citations": len(evidence)}, now
+                ),
             )
         return answer_id
 

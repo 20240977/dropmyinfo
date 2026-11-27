@@ -1427,6 +1427,34 @@ item_score  = max(chunk_score) + 0.3 × second_best(chunk_score)
 - 공통 필드: `ts`, `level`, `service`, `request_id`, `job_id`, `item_id`, `step`, `duration_ms`, `result`, `error_code`
 - 외부 텔레메트리 없음.
 
+### 18.1-1 관측성·로컬 사용 이벤트·시스템 상태 (Phase 46, PRD UI-12, NFR-MNT-004·005, FR-OPS-004)
+
+- **로그 공통 필드:** 모든 줄은 JSON 한 줄이고 `ts`(UTC ISO), `level`, `service`(api·worker), `event`를 가진다.
+  - api 요청 줄은 `request_id`·`method`·`path`·`duration_ms`를 더한다(쿼리 문자열은 남기지 않음).
+  - worker 처리 줄(`job_processed`)은 `job_id`·`step`·`result`·`duration_ms`를 더한다.
+- **보관:** 파일당 10MB × 5개(`RotatingFileHandler`)를 넘지 않는다. reconciler가 매분 30일 지난 회전 파일(`*.log.N`)을 지운다(`purge_old_logs`).
+- **단계별 처리 시간:** 처리기가 끝난 단계마다 `job_step_outputs.output_ref.duration_ms`를 남긴다. `GET /system/status`의 `step_durations`가 최근 24시간 평균·최대·건수를 돌려준다.
+- **로컬 사용 이벤트(`usage_events`, `domain/usage.py`):**
+
+  | 기록 위치 | 이벤트 |
+  |---|---|
+  | 서버(같은 트랜잭션) | `ingest_started`, `ingest_completed`(형식·최종 상태·걸린 시간), `ingest_failed`(형식·단계·오류 코드), `answer_generated`(종류·상태·근거 수), `export_completed`(건수·크기), `restore_completed`(검증 결과·건수) |
+  | 브라우저(`POST /usage`, 서버가 받을 이벤트를 제한) | `search_submitted`(방식·결과 수·응답 시간·검색어 글자 수·필터 여부), `search_result_opened`(순위), `source_location_opened`(위치 종류), `citation_opened`(근거 번호), `classification_corrected`(고친 항목 이름), `explorer_entered`(보기·군집 기준), `node_opened` |
+
+  - 이벤트마다 허용한 속성만 남긴다. 값은 숫자·참거짓이나 32자 이하 영문 토큰만 받고, 한국어 문장·경로·URL은 버린다.
+  - 검색어·자료 이름·본문·메모는 저장하지 않는다. 브라우저가 서버 전용 이벤트나 알 수 없는 이벤트를 보내면 422다.
+  - 180일 뒤 지운다. 외부로 보내지 않는다.
+  - `GET /usage/summary`는 최근 30일 수집 성공률·결과 열기율·원문 도달률을 준다.
+- **설정 > 시스템 상태:** 다음을 15초마다 갱신해 보여 준다.
+  - 파일 시스템 접근 API 지원, 연결 폴더, 실제 자료 수, 가상 예시 데이터 0개
+  - 서비스 6개(DB·큐·임베딩·OCR·Tika·ChatGPT 브리지)를 '정상'/'응답 없음' 글자로 표시
+  - 처리 중·대기 작업 수, Redis 큐 길이(즉시 + 지연), 실패 작업 수, 데이터 루트(호스트 경로)
+  - 단계별 처리 시간, 사용 지표
+- **장애 안내 띠:** 어느 화면이든 서비스가 응답하지 않으면 본문 위에 무엇이 멈췄는지와 지금도 되는 일을 알린다.
+  - 보조 서비스만 멈춘 경우: '원본 열람과 키워드 검색은 그대로'
+  - DB·큐가 멈춘 경우: '저장한 원본은 안전'
+  - 30초마다 확인하고, 서비스가 돌아오면 사라진다.
+
 ### 18.2 백업·복원
 
 - 백업 작업: 쓰기 일시 정지(작업 큐 정지 + 업로드 거부 플래그) → `pg_dump -Fc` → 원본 BLOB 중 이전 백업 이후 추가분 복사(같은 해시는 하드 링크) → `manifest.sha256` → 쓰기 재개

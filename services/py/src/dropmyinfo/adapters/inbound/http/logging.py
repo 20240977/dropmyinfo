@@ -9,6 +9,7 @@ import logging
 import logging.handlers
 import re
 import sys
+import time
 from collections.abc import MutableMapping
 from pathlib import Path
 from typing import Any
@@ -50,7 +51,7 @@ def configure_logging(service: str, level: str = "info", log_dir: Path | None = 
     if log_dir is not None and log_dir.is_dir():
         handlers.append(
             logging.handlers.RotatingFileHandler(
-                log_dir / f"{service}.log", maxBytes=10 * 1024 * 1024, backupCount=5, encoding="utf-8"
+                log_dir / f"{service}.log", maxBytes=LOG_MAX_BYTES, backupCount=LOG_BACKUPS, encoding="utf-8"
             )
         )
     logging.basicConfig(format="%(message)s", level=level.upper(), handlers=handlers, force=True)
@@ -74,3 +75,20 @@ def configure_logging(service: str, level: str = "info", log_dir: Path | None = 
     # httpx·httpcore는 INFO로 요청 URL 전체를 남긴다(사용자가 저장한 URL의 쿼리에 토큰이 있을 수 있다)
     for name in ("httpx", "httpcore"):
         logging.getLogger(name).setLevel(logging.WARNING)
+
+
+LOG_RETENTION_DAYS = 30
+LOG_MAX_BYTES = 10 * 1024 * 1024
+LOG_BACKUPS = 5
+
+
+def purge_old_logs(log_dir: Path, max_age_days: int = LOG_RETENTION_DAYS, now: float | None = None) -> int:
+    """회전된 로그 파일(api.log.1 등)을 30일 뒤 지운다(Phase 46). 크기 상한은 파일당 10MB × 5개."""
+    removed = 0
+    if log_dir.is_dir():
+        cut = (now if now is not None else time.time()) - max_age_days * 86400
+        for f in log_dir.glob("*.log.*"):
+            if f.stat().st_mtime < cut:
+                f.unlink(missing_ok=True)
+                removed += 1
+    return removed

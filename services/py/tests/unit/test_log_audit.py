@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import logging
+import logging.handlers
 from pathlib import Path
 
 import structlog
@@ -76,5 +77,27 @@ def test_real_logging_config_does_not_leak_locals_or_sensitive_fields(tmp_path: 
     assert body, "로그 파일이 비어 있으면 안 된다"
     assert "step_failed" in "\n".join(body)
     assert audit_lines("audit.log", body, [AGENT_TOKEN], [secret_text]) == []
+    structlog.reset_defaults()
+    logging.basicConfig(force=True)
+
+
+def test_log_rotation_limits_and_30_day_cleanup(tmp_path: Path) -> None:
+    import os
+    import time
+
+    from dropmyinfo.adapters.inbound.http.logging import LOG_BACKUPS, LOG_MAX_BYTES, purge_old_logs
+
+    configure_logging("rot", "info", tmp_path)
+    handler = next(
+        h for h in logging.getLogger().handlers if isinstance(h, logging.handlers.RotatingFileHandler)
+    )
+    assert handler.maxBytes == LOG_MAX_BYTES == 10 * 1024 * 1024 and handler.backupCount == LOG_BACKUPS == 5
+    old, fresh = tmp_path / "api.log.3", tmp_path / "api.log.1"
+    for f in (old, fresh):
+        f.write_text("x", encoding="utf-8")
+    now = time.time()
+    os.utime(old, (now - 31 * 86400, now - 31 * 86400))
+    assert purge_old_logs(tmp_path, now=now) == 1
+    assert not old.exists() and fresh.exists() and (tmp_path / "rot.log").exists()
     structlog.reset_defaults()
     logging.basicConfig(force=True)

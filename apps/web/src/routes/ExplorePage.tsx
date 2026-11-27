@@ -1,4 +1,5 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
+import { track } from '../api/usage'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { useOverview } from '../api/queries'
 import { EmptyState, formatBytes, formatDate } from '../components/common'
@@ -125,6 +126,11 @@ export function ExplorePage() {
   const asked = params.get('mode') === '2d' ? '2d' : '3d'
   const mode = fallback ? '2d' : asked
   const cluster = params.get('cluster')
+  // 탐험 화면 진입(보기 방식·군집 기준만 기록)
+  useEffect(() => {
+    track('explorer_entered', { mode, view })
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
   const nodeParam = params.get('node') ?? (q ? (resultIds[0] ?? null) : null)
 
   const update = (patch: Record<string, string | null>) => {
@@ -263,7 +269,10 @@ export function ExplorePage() {
               nodeId={hit?.node.id ?? null}
               highlight={highlight}
               onSelectCluster={selectCluster}
-              onSelectNode={(id, key) => update({ cluster: key, node: id })}
+              onSelectNode={(id, key) => {
+                track('node_opened', { mode })
+                update({ cluster: key, node: id })
+              }}
               onFallback={setFallback}
             />
           ) : (
@@ -274,7 +283,10 @@ export function ExplorePage() {
                 nodeId={hit?.node.id ?? null}
                 highlight={highlight}
                 onSelectCluster={selectCluster}
-                onSelectNode={(id, key) => update({ cluster: key, node: id })}
+                onSelectNode={(id, key) => {
+                  track('node_opened', { mode })
+                  update({ cluster: key, node: id })
+                }}
               />
             </div>
           )}

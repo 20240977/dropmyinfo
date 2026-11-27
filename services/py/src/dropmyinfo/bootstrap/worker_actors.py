@@ -10,6 +10,7 @@ import asyncio
 import contextlib
 import os
 import threading
+import time
 from functools import cache
 from uuid import UUID
 
@@ -17,12 +18,13 @@ import dramatiq
 import structlog
 
 from dropmyinfo.adapters.inbound.http.context import utc_now
-from dropmyinfo.adapters.inbound.http.logging import configure_logging
+from dropmyinfo.adapters.inbound.http.logging import configure_logging, purge_old_logs
 from dropmyinfo.adapters.inbound.http.secrets import read_internal_token
 from dropmyinfo.adapters.inbound.worker.broker import broker
 from dropmyinfo.adapters.outbound.ai.bridge_sync import BridgeSyncClient
 from dropmyinfo.adapters.outbound.postgres.analysis_store import PgAnalysisStore
 from dropmyinfo.adapters.outbound.postgres.job_store import PgJobStore, sync_engine
+from dropmyinfo.adapters.outbound.postgres.usage_store import USAGE_INSERT, usage_params
 from dropmyinfo.adapters.outbound.redis.events import RedisEventNotifier
 from dropmyinfo.adapters.outbound.redis.job_queue import DramatiqJobQueue
 from dropmyinfo.application.analysis_runner import AnalysisRunner
@@ -64,6 +66,7 @@ def runtime() -> tuple[PipelineRunner, Reconciler]:
 
 @dramatiq.actor(actor_name="process_item", queue_name="default", max_retries=0, time_limit=60 * 60 * 1000)
 def process_item(job_id: str, step: str) -> None:
+    t0 = time.monotonic()
     if step == "export":
         run_export(UUID(job_id))
         return
@@ -83,7 +86,13 @@ def process_item(job_id: str, step: str) -> None:
         log.info("analysis_processed", job_id=job_id, result=result)
         return
     result = runner.run(UUID(job_id), step)
-    log.info("job_processed", job_id=job_id, step=step, result=result)
+    log.info(
+        "job_processed",
+        job_id=job_id,
+        step=step,
+        result=result,
+        duration_ms=round((time.monotonic() - t0) * 1000),
+    )
     if result in ("succeeded", "partial"):
         # 처리가 끝난 자료는 자동 분석이 켜져 있을 때만 분석 대기열에 넣는다 (FR-AI-009)
         try:
@@ -142,6 +151,12 @@ def run_export(job_id: UUID) -> None:
                 {"now": utc_now(), "r": json.dumps(result), "id": job_id},
             )
             _event(conn, "export.ready", {"job_id": str(job_id), **result})
+            conn.execute(
+                USAGE_INSERT,
+                usage_params(
+                    "export_completed", {"items": result["item_count"], "bytes": result["bytes"]}, utc_now()
+                ),
+            )
         log.info("export_done", job_id=str(job_id), items=result["item_count"], bytes=result["bytes"])
     except Exception as exc:  # 실패는 작업 상태로 알린다
         dest.unlink(missing_ok=True)
@@ -228,6 +243,18 @@ def run_maintenance(job_id: UUID, step: str) -> None:
                 {"now": utc_now(), "r": json.dumps(result, ensure_ascii=False, default=str), "id": job_id},
             )
             _event(conn, f"{step}.done", {"job_id": str(job_id)})
+            if step == "restore_validate":
+                conn.execute(
+                    USAGE_INSERT,
+                    usage_params(
+                        "restore_completed",
+                        {
+                            "ok": bool(result.get("ok")),
+                            "items": result.get("item_count") or result.get("items"),
+                        },
+                        utc_now(),
+                    ),
+                )
         log.info("maintenance_done", job_id=str(job_id), step=step)
     except Exception as exc:
         msg = {
@@ -314,6 +341,26 @@ def purge_export_tmp(max_age_s: int = 24 * 3600) -> int:
     return removed
 
 
+def purge_usage_events() -> int:
+    """사용 이벤트는 180일만 둔다(domain/usage.py)."""
+    from datetime import timedelta
+
+    from sqlalchemy import text
+
+    from dropmyinfo.domain.usage import RETENTION_DAYS
+
+    engine = sync_engine(get_settings().sqlalchemy_url())
+    try:
+        with engine.begin() as conn:
+            r = conn.execute(
+                text("DELETE FROM usage_events WHERE created_at < :cut"),
+                {"cut": utc_now() - timedelta(days=RETENTION_DAYS)},
+            )
+            return int(r.rowcount or 0)
+    finally:
+        engine.dispose()
+
+
 def _reconcile_loop(stop: threading.Event) -> None:
     from dropmyinfo.bootstrap.container import purge_expired_uploads
 
@@ -327,6 +374,10 @@ def _reconcile_loop(stop: threading.Event) -> None:
                 asyncio.run(purge_expired_uploads())
             with contextlib.suppress(Exception):
                 purge_export_tmp()
+            with contextlib.suppress(Exception):
+                purge_old_logs(get_settings().data_dir / "logs")
+            with contextlib.suppress(Exception):
+                purge_usage_events()
             with contextlib.suppress(Exception):
                 fail_stale_maintenance()
             with contextlib.suppress(Exception):

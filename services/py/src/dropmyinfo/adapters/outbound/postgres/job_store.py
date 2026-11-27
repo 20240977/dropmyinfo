@@ -9,6 +9,7 @@ from uuid import UUID
 
 from sqlalchemy import Connection, Engine, create_engine, text
 
+from dropmyinfo.adapters.outbound.postgres.usage_store import USAGE_INSERT, usage_params
 from dropmyinfo.application.ports.pipeline import JobInfo
 
 
@@ -174,6 +175,19 @@ class PgJobStore:
                 },
             )
             _event(conn, "item.updated", {"item_id": job.item_id, "processing_state": processing_state})
+            if job.kind == "ingest":
+                started = conn.execute(
+                    text("SELECT created_at FROM jobs WHERE id = :id"), {"id": job.id}
+                ).scalar()
+                ms = int((now - started).total_seconds() * 1000) if started else None
+                conn.execute(
+                    USAGE_INSERT,
+                    usage_params(
+                        "ingest_completed",
+                        {"ext": job.ext, "state": processing_state, "duration_ms": ms},
+                        now,
+                    ),
+                )
 
     def fail(
         self,
@@ -209,6 +223,11 @@ class PgJobStore:
                     "code": code,
                 },
             )
+            if job.kind == "ingest":
+                conn.execute(
+                    USAGE_INSERT,
+                    usage_params("ingest_failed", {"ext": job.ext, "step": step, "code": code}, now),
+                )
 
     def requeue(self, job_id: UUID) -> None:
         with self._engine.begin() as conn:

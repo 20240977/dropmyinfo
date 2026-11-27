@@ -1,4 +1,5 @@
 import { useEffect } from 'react'
+import { track } from '../../api/usage'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api, ApiError } from '../../api/client'
 import { useUi } from '../../state/ui'
@@ -45,7 +46,10 @@ export function useSaveVersion(id: string) {
       api<{ version_no: number; changed: boolean }>(`/items/${id}/versions`, { method: 'POST', body: v }),
     onSuccess: (r) => {
       invalidate()
-      toast(r.changed ? '변경 내용을 저장했습니다' : '바뀐 내용이 없습니다', r.changed ? `${r.version_no}번째 버전으로 저장하고 다시 색인합니다. 이전 버전은 보존됩니다.` : '저장할 변경이 없습니다.')
+      toast(
+        r.changed ? '변경 내용을 저장했습니다' : '바뀐 내용이 없습니다',
+        r.changed ? `${r.version_no}번째 버전으로 저장하고 다시 색인합니다. 이전 버전은 보존됩니다.` : '저장할 변경이 없습니다.',
+      )
     },
     onError: (e) => toast('저장하지 못했습니다', errorText(e), 'error'),
   })
@@ -75,10 +79,11 @@ export function usePatchItem(id: string) {
   const invalidate = useInvalidateItem(id)
   const toast = useUi((s) => s.toast)
   return useMutation({
-    mutationFn: (patch: { title?: string; tags?: string[] }) =>
-      api<{ changed: boolean }>(`/items/${id}`, { method: 'PATCH', body: patch }),
-    onSuccess: (r) => {
+    mutationFn: (patch: { title?: string; tags?: string[] }) => api<{ changed: boolean }>(`/items/${id}`, { method: 'PATCH', body: patch }),
+    onSuccess: (r, patch) => {
       invalidate()
+      // AI가 붙인 제목·태그를 사용자가 고친 횟수(분류 품질 지표). 값은 보내지 않고 고친 항목 이름만
+      if (r.changed) for (const field of Object.keys(patch)) track('classification_corrected', { field })
       if (r.changed) toast('자료 정보를 저장했습니다', '변경 내용은 이력 탭에서 확인할 수 있습니다.')
     },
     onError: (e) => toast('저장하지 못했습니다', errorText(e), 'error'),
