@@ -41,7 +41,10 @@ for (const [w, h] of SIZES) {
         await open(page, path)
         // 불러오는 중의 일시적인 배치는 빼고, 화면이 자리 잡은 상태에서 잰다(최대 5초)
         const over = () => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)
-        await expect.poll(over, { timeout: 5_000 }).toBeLessThanOrEqual(1).catch(() => undefined)
+        await expect
+          .poll(over, { timeout: 5_000 })
+          .toBeLessThanOrEqual(1)
+          .catch(() => undefined)
         if ((await over()) > 1) {
           // 실패하면 화면 밖으로 나간 요소를 함께 남긴다(원인 찾기용)
           const wide = await page.evaluate(() =>
@@ -121,5 +124,38 @@ test.describe('터치 기기 360px', () => {
       })
       expect(small, `${path} 44px 미만`).toEqual([])
     }
+  })
+})
+
+test.describe('긴 주소·이름 결과 360px', () => {
+  test.use({ viewport: { width: 360, height: 740 } })
+  test('띄어쓰기 없는 긴 URL·이름이 결과에 있어도 검색 화면이 넘치지 않는다', async ({ page }) => {
+    // 전체 시험 중에만 26px 넘침이 나던 원인: 긴 제목이 줄지 않아 상태 배지를 화면 밖으로 밀었다(Phase 48)
+    await page.goto('/')
+    await page.evaluate(async () => {
+      const csrf = ((await (await fetch('/api/v1/session')).json()) as { csrf_token: string }).csrf_token
+      const h = { 'Content-Type': 'application/json', 'X-DMI-CSRF': csrf }
+      await fetch('/api/v1/ingest/url', { method: 'POST', headers: h, body: JSON.stringify({ url: `https://example.com/?dmi=longname-${Date.now()}-회의자료` }) })
+      await fetch('/api/v1/ingest/text', {
+        method: 'POST',
+        headers: h,
+        body: JSON.stringify({ title: null, body: `회의 longname${Date.now()}회의록_이주아주긴이름_${'z'.repeat(30)}`, tags: [] }),
+      })
+    })
+    await expect
+      .poll(
+        async () =>
+          ((await (await page.request.get('/api/v1/search?q=%ED%9A%8C%EC%9D%98')).json()) as { items: Array<{ display_title: string }> }).items.some((i) =>
+            i.display_title.includes('longname'),
+          ),
+        {
+          timeout: 60_000,
+          intervals: [2000],
+        },
+      )
+      .toBe(true)
+    await page.goto('/search?q=%ED%9A%8C%EC%9D%98')
+    await page.locator('.result-card').first().waitFor()
+    await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), { timeout: 5_000 }).toBeLessThanOrEqual(1)
   })
 })

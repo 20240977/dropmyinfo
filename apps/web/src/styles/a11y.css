@@ -32,3 +32,9 @@ mark { color: var(--text); }
 /* 반응형 보정 (Phase 45): 좁은 화면에서 가로 스크롤이 생기지 않게 한다 */
 .job-board > * { min-width: 0; } /* 6단계 파이프라인(가로 스크롤 영역)이 카드를 화면보다 넓히지 않게 */
 .table-wrap { overflow-x: auto; position: relative; } /* 360px: 표는 상자 안에서만 가로로 밀고, 표 안 화면 낭독기용 글자(absolute)도 상자 밖으로 나가지 않게 */
+/* 검색 결과: 띄어쓰기 없는 긴 주소·파일 이름이 카드와 목록을 화면보다 넓히지 않게 한다(360px에서 6~26px 넘침, Phase 48) */
+.search-layout > *, .result-list, .result-card { min-width: 0; }
+.result-card { overflow-wrap: anywhere; }
+.result-top { flex-wrap: wrap; } /* 자리가 모자라면 상태 배지를 다음 줄로 */
+.result-top > :first-child { flex: 1 1 0; min-width: 0; } /* 제목 쪽이 줄어들고 */
+.result-top > .state { flex: none; } /* 배지는 줄이지 않는다 */
