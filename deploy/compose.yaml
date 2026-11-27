@@ -74,9 +74,11 @@ services:
     image: dropmyinfo-postgres:${DMI_VERSION:-dev}
     build: { context: ./postgres }
     restart: unless-stopped
-    # 상한 2GB: 평소에는 1GB 안쪽, 10만 청크 HNSW(m=32) 생성 때만 세션 maintenance_work_mem 1GB를 쓴다 (설계서 11.8)
-    command: ["postgres", "-c", "shared_buffers=256MB", "-c", "effective_cache_size=640MB",
-              "-c", "work_mem=16MB", "-c", "maintenance_work_mem=256MB", "-c", "random_page_cost=1.1"]
+    # 상한 2GB: shared_buffers 512MB(10만 청크 HNSW 색인 약 400MB가 메모리에 들어가게, Phase 47), 색인 생성 때만 세션 maintenance_work_mem 1GB (설계서 11.8)
+    command: ["postgres", "-c", "shared_buffers=512MB", "-c", "effective_cache_size=1GB",
+              "-c", "work_mem=16MB", "-c", "maintenance_work_mem=256MB", "-c", "random_page_cost=1.1",
+              # 재시작 전 메모리에 있던 블록(검색 색인 포함)을 시작할 때 다시 읽어 와 첫 검색이 느리지 않게 한다
+              "-c", "shared_preload_libraries=pg_prewarm", "-c", "pg_prewarm.autoprewarm=on"]
     environment:
       POSTGRES_DB: dropmyinfo
       POSTGRES_USER: dropmyinfo
