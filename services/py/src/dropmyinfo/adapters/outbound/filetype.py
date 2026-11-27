@@ -12,6 +12,14 @@ _OOXML = {
     "xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
     "pptx": "application/vnd.openxmlformats-officedocument.presentationml.presentation",
 }
+# 그 밖의 ZIP 기반 형식(확장자로 구분)
+_ZIP_EXT = {
+    "epub": "application/epub+zip",
+    "odt": "application/vnd.oasis.opendocument.text",
+    "ods": "application/vnd.oasis.opendocument.spreadsheet",
+    "odp": "application/vnd.oasis.opendocument.presentation",
+    "hwpx": "application/hwp+zip",
+}
 _TEXT_EXT = {
     "md": "text/markdown",
     "markdown": "text/markdown",
@@ -46,11 +54,19 @@ class MagicFileTypeDetector:
             try:
                 matches = puremagic.magic_string(head, filename)
                 if matches:
-                    mime = matches[0].mime_type or ""
+                    top = matches[0]
+                    mime = top.mime_type or ""
+                    # ZIP 컨테이너는 puremagic이 낮은 확신도(0.4)로 OOXML이라고 추측한다. 그대로 믿으면 EPUB·HWPX 같은
+                    # ZIP 기반 형식이 Word 처리기로 가서 '손상'으로 실패한다 → 일반 ZIP으로 보고 확장자로 세분한다.
+                    if head.startswith(b"PK") and top.confidence < 0.5:
+                        mime = "application/zip"
             except (puremagic.PureError, ValueError):
                 mime = ""
-        if mime in ("application/zip", "application/x-zip-compressed") and ext in _OOXML:
-            return _OOXML[ext]
+        if mime in ("application/zip", "application/x-zip-compressed"):
+            if ext in _OOXML:
+                return _OOXML[ext]
+            if ext in _ZIP_EXT:
+                return _ZIP_EXT[ext]
         if mime == "text/plain" and ext in _TEXT_EXT:
             return _TEXT_EXT[ext]
         if mime:

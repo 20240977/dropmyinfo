@@ -1358,7 +1358,8 @@ item_score  = max(chunk_score) + 0.3 × second_best(chunk_score)
 ### 17.1 보안 강화 결과 (Phase 43, NFR-SEC-006~009·013, FR-OPS-006, NFR-TST-004)
 
 - 실행 사용자: 모든 컨테이너가 root가 아닌 사용자로 돈다. web은 nginx(uid 101, pid는 `/tmp`), DB는 시작 스크립트가 권한을 낮춘 뒤 postgres(uid 999)로 돈다.
-- 이미지: 기반 이미지를 보안 수정판으로 올리고 빌드할 때 `apt-get upgrade`·`apk upgrade`를 한다. 실행 이미지에는 pip·npm·빌드 도구를 넣지 않는다. 브리지는 `packages/local`의 실행 의존성만 넣고 undici는 7.30.1로 바꾼다. DB(`deploy/postgres`)는 pgvector 0.8.6 위에서 gosu를 util-linux `setpriv` 셸 스크립트로 바꾼다. Tika(`deploy/tika`)는 쓰지 않는 pebble을 지운다. 둘 다 옛 바이너리가 아래 레이어에 남지 않게 `FROM scratch` + `COPY --from`으로 한 레이어로 합치고 이미지 설정을 다시 적는다. pgvector 확장 정의는 마이그레이션 0006(`ALTER EXTENSION vector UPDATE`)으로 따라간다.
+- 이미지: 기반 이미지를 보안 수정판으로 올리고 빌드할 때 `apt-get upgrade`·`apk upgrade`를 한다. 실행 이미지에는 pip·npm·빌드 도구를 넣지 않는다. 브리지는 `packages/local`의 실행 의존성만 넣고 undici는 7.30.1로 바꾼다. DB(`deploy/postgres`)는 pgvector 0.8.6 위에서 gosu를 util-linux `setpriv` 셸 스크립트로 바꾼다. Tika(`deploy/tika`)는 3.4.0.0(cxf·jetty 취약점 해소) 위에서 쓰지 않는 pebble을 지운다. 3.3.3.0과 3.4.0.0의 추출 결과를 RTF·ODT·ODS·ODP·EPUB·DOCX·XLSX·PPTX·PDF·HTML·CP949 텍스트 11종으로 비교해 모두 같았다(`tests/e2e/tika.spec.ts`가 앱 경로로 RTF·ODT·EPUB을 확인). 둘 다 옛 바이너리가 아래 레이어에 남지 않게 `FROM scratch` + `COPY --from`으로 한 레이어로 합치고 이미지 설정을 다시 적는다. pgvector 확장 정의는 마이그레이션 0006(`ALTER EXTENSION vector UPDATE`)으로 따라간다.
+- 형식 판별: puremagic은 일반 ZIP을 확신도 0.4로 OOXML(docx)이라 추측한다. 그대로 쓰면 EPUB 같은 ZIP 기반 형식이 Word 처리기로 가서 '손상'으로 실패했다. 확신도 0.5 미만의 ZIP 추측은 `application/zip`으로 보고 확장자(docx·xlsx·pptx·epub·odt·ods·odp·hwpx)로 세분한다.
 - 임베딩 라이브러리(torch 2.14.1·transformers 5.22.2·sentence-transformers 6.3.0)를 올린 뒤 같은 문장의 벡터를 비교했다. 코사인 1.0, 최대 차이 1e-6이라 다시 색인하지 않는다.
 - 자원 고갈 방지: PDF에서 그려진 것이 없는 빈 쪽은 OCR하지 않는다(`blank_pages` 기록). 한 문서의 OCR은 `DMI_OCR_MAX_PAGES`(기본 500)쪽까지만 하고, 넘으면 PARTIAL로 끝내며 안내한다. 빈 쪽 2,500쪽 PDF가 OCR을 수십 분 붙잡던 문제를 고쳤다.
 - 악성 파일 코퍼스(`tests/e2e/malicious.spec.ts`):
@@ -1382,7 +1383,6 @@ item_score  = max(chunk_score) + 0.3 × second_best(chunk_score)
 
 | 대상 | 내용 | 이유·완화 | 다시 볼 때 |
 |---|---|---|---|
-| `apache/tika:3.3.3.0` 서버 jar | cxf-core 4.0.11(CRITICAL 1·HIGH 1), jetty 11.0.26(HIGH 2) | 고친 판은 2026-11-24에 나온 3.4.0.0뿐이라 아직 검증 기간(2주)이 지나지 않았다. Tika는 `backend` 내부망에만 있고 호스트 포트·외부 통신이 없으며 api·worker만 부른다 | 2026-12-08 이후 3.4.0.x로 올리고 추출 회귀 시험 |
 | web `npm audit` | react-router 6.x Moderate 2건(open redirect·SSR) | High 이상이 아니다. 고치려면 7.x 대개편이 필요하다. SSR을 쓰지 않고 외부 URL로 이동하는 링크를 만들지 않는다 | 라우터 개편 때 |
 
 ---

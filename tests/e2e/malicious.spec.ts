@@ -4,56 +4,13 @@ import { execFileSync } from 'node:child_process'
 import { mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { crc32, deflateRawSync } from 'node:zlib'
 import { expect, test } from '@playwright/test'
+import { zip } from './helpers'
 
 test.setTimeout(420_000)
 const sql = (q: string) =>
   execFileSync('docker', ['exec', 'dropmyinfo-postgres-1', 'psql', '-U', 'dropmyinfo', '-d', 'dropmyinfo', '-tAc', q], { encoding: 'utf-8' }).trim()
 const TERMINAL = ['READY', 'PARTIAL_READY', 'UNSUPPORTED', 'NEEDS_PASSWORD', 'RETRYABLE_FAILED', 'PERMANENT_FAILED', 'QUARANTINED']
-
-/** 최소 ZIP 작성기: 이름과 내용을 그대로 넣는다(경로 탈출 이름·고압축 항목을 만들려고 직접 쓴다). */
-function zip(entries: Array<[string, Buffer]>): Buffer {
-  const locals: Buffer[] = []
-  const centrals: Buffer[] = []
-  let offset = 0
-  for (const [name, data] of entries) {
-    const n = Buffer.from(name, 'utf-8')
-    const comp = deflateRawSync(data, { level: 9 })
-    const crc = crc32(data)
-    const lh = Buffer.alloc(30)
-    lh.writeUInt32LE(0x04034b50, 0)
-    lh.writeUInt16LE(20, 4)
-    lh.writeUInt16LE(0x0800, 6)
-    lh.writeUInt16LE(8, 8)
-    lh.writeUInt32LE(crc, 14)
-    lh.writeUInt32LE(comp.length, 18)
-    lh.writeUInt32LE(data.length, 22)
-    lh.writeUInt16LE(n.length, 26)
-    const ch = Buffer.alloc(46)
-    ch.writeUInt32LE(0x02014b50, 0)
-    ch.writeUInt16LE(20, 4)
-    ch.writeUInt16LE(20, 6)
-    ch.writeUInt16LE(0x0800, 8)
-    ch.writeUInt16LE(8, 10)
-    ch.writeUInt32LE(crc, 16)
-    ch.writeUInt32LE(comp.length, 20)
-    ch.writeUInt32LE(data.length, 24)
-    ch.writeUInt16LE(n.length, 28)
-    ch.writeUInt32LE(offset, 42)
-    locals.push(lh, n, comp)
-    centrals.push(ch, n)
-    offset += 30 + n.length + comp.length
-  }
-  const cd = Buffer.concat(centrals)
-  const end = Buffer.alloc(22)
-  end.writeUInt32LE(0x06054b50, 0)
-  end.writeUInt16LE(entries.length, 8)
-  end.writeUInt16LE(entries.length, 10)
-  end.writeUInt32LE(cd.length, 12)
-  end.writeUInt32LE(offset, 16)
-  return Buffer.concat([...locals, cd, end])
-}
 
 /** 쪽수가 아주 많은 PDF(내용 없는 쪽). 쪽 수 상한(기본 2000)을 넘겨도 멈추지 않아야 한다. */
 function manyPagesPdf(pages: number, tag: string): Buffer {
