@@ -82,7 +82,15 @@ class IngestRepository(Protocol):
 
     async def finish_upload(self, upload_id: UUID, state: str, result: dict[str, Any] | None) -> None: ...
 
-    async def create_item(self, new: NewItem, now: datetime) -> None: ...
+    async def create_item(
+        self, new: NewItem, now: datetime, *, upload_id: UUID | None = None, dedupe: bool = False
+    ) -> dict[str, Any]:
+        """자료·버전·작업을 한 트랜잭션으로 만든다. 결과 {item_id, job_id, duplicate}.
+
+        upload_id: 같은 트랜잭션에서 업로드를 완료로 표시한다(이미 완료면 그 결과를 돌려준다).
+        dedupe: 같은 내용(해시)의 자료가 이미 있으면 새로 만들지 않고 그 자료를 돌려준다(동시 드롭 대비).
+        """
+        ...
 
     async def add_item_source(
         self, item_id: UUID, source_id: UUID, relative_path: str, url: str | None, now: datetime

@@ -38,22 +38,29 @@ export function useServerEvents() {
     let retry = 1000
     let closed = false
     let timer: ReturnType<typeof setTimeout> | null = null
+    // 마지막으로 받은 이벤트 번호: 같은 이벤트를 두 번 받으면 버리고, 직접 다시 붙을 때 그 뒤부터 이어 받는다 (Phase 44)
+    let lastSeq = 0
 
     const connect = () => {
-      source = new EventSource('/api/v1/events')
+      source = new EventSource(lastSeq > 0 ? `/api/v1/events?after=${lastSeq}` : '/api/v1/events')
       source.onopen = () => {
         retry = 1000
       }
       for (const type of TYPES) {
         source.addEventListener(type, (raw) => {
           const msg = raw as MessageEvent<string>
+          const seq = Number(msg.lastEventId)
+          if (Number.isFinite(seq) && seq > 0) {
+            if (seq <= lastSeq) return
+            lastSeq = seq
+          }
           let payload: Record<string, unknown> = {}
           try {
             payload = JSON.parse(msg.data) as Record<string, unknown>
           } catch {
             return
           }
-          const ev: ServerEvent = { type, seq: Number(msg.lastEventId), payload }
+          const ev: ServerEvent = { type, seq, payload }
           listeners.forEach((l) => l(ev))
           if (type === 'job.updated' || type === 'item.updated') {
             invalidate('overview')

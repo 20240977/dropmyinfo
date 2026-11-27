@@ -501,3 +501,154 @@ async def test_ai_preview_sensitive_allow_and_audit(env: Env) -> None:
     await repo.record("question", [iid], 2, 300, "GPT", "ok", NOW)
     rows = await repo.transmissions(10)
     assert rows[0]["item_count"] == 1 and rows[0]["char_count"] == 300 and "text" not in rows[0]
+
+
+# --- Phase 44: 업로드 완료 중 크래시 (NFR-REL-002·003). 예외로 "그 지점에서 프로세스가 죽음"을 흉내 낸다 ---
+
+
+class Crash(Exception):
+    pass
+
+
+async def _start(env: Env, data: bytes, name: str, **extra: Any) -> str:
+    sha = hashlib.sha256(data).hexdigest()
+    r = await env.client.post(
+        "/api/v1/uploads",
+        json={"sha256": sha, "size": len(data), "filename": name, "part_size": 1024, **extra},
+        headers=H,
+    )
+    up = r.json()
+    await env.client.put(f"/api/v1/uploads/{up['upload_id']}/parts/0", content=data, headers=H)
+    return str(up["upload_id"])
+
+
+def _service(env: Env) -> UploadService:
+    app = env.client._transport.app  # type: ignore[attr-defined]
+    svc: UploadService = app.state.ctx.service("uploads")
+    return svc
+
+
+@pytest.mark.parametrize("policy", ["add_source", "new_item"])
+async def test_crash_after_db_commit_before_upload_marked_done(
+    env: Env, policy: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """DB 커밋 직후(큐 전송·응답 전) 크래시 → 재시도해도 자료는 하나."""
+    data = f"크래시 시험 {policy}".encode()
+    uid = await _start(env, data, "c.txt", duplicate_policy=policy)
+    repo = _service(env)._repo
+    real = repo.create_item
+    calls = {"n": 0}
+
+    async def commit_then_crash(*a: Any, **k: Any) -> Any:
+        out = await real(*a, **k)
+        calls["n"] += 1
+        if calls["n"] == 1:
+            raise Crash()
+        return out
+
+    monkeypatch.setattr(repo, "create_item", commit_then_crash)
+    with pytest.raises(Crash):
+        await env.client.post(f"/api/v1/uploads/{uid}/complete", headers=H)
+    retry = await env.client.post(f"/api/v1/uploads/{uid}/complete", headers=H)
+    assert retry.status_code == 200, retry.text
+    assert await env.scalar("SELECT count(*) FROM items") == 1
+    assert await env.scalar("SELECT count(*) FROM item_versions") == 1
+    assert await env.scalar("SELECT count(*) FROM jobs") == 1
+
+
+async def test_crash_after_original_saved_before_db(env: Env, monkeypatch: pytest.MonkeyPatch) -> None:
+    """원본 저장 직후·DB 등록 전 크래시 → 원본만 남고(무결성 검사가 찾는다), 재시도하면 자료 하나·원본 하나."""
+    data = b"orphan then retry"
+    uid = await _start(env, data, "o.txt")
+    repo = _service(env)._repo
+    real = repo.create_item
+    calls = {"n": 0}
+
+    async def crash_once(*a: Any, **k: Any) -> Any:
+        calls["n"] += 1
+        if calls["n"] == 1:
+            raise Crash()
+        return await real(*a, **k)
+
+    monkeypatch.setattr(repo, "create_item", crash_once)
+    with pytest.raises(Crash):
+        await env.client.post(f"/api/v1/uploads/{uid}/complete", headers=H)
+    sha = hashlib.sha256(data).hexdigest()
+    assert (env.data / "originals" / sha[:2] / sha[2:4] / sha).is_file()
+    assert await env.scalar("SELECT count(*) FROM items") == 0
+    retry = await env.client.post(f"/api/v1/uploads/{uid}/complete", headers=H)
+    assert retry.status_code == 200, retry.text
+    assert await env.scalar("SELECT count(*) FROM items") == 1
+    assert await env.scalar("SELECT count(*) FROM blobs") == 1
+    files = [p for p in (env.data / "originals").rglob("*") if p.is_file() and ".tmp" not in p.parts]
+    assert len(files) == 1
+
+
+async def test_crash_before_enqueue_is_recovered_by_reconciler(
+    env: Env, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """DB 커밋 후 큐 전송 전 크래시 → 작업은 queued로 남고 reconciler가 다시 보낸다."""
+    from datetime import timedelta
+
+    from sqlalchemy import create_engine
+
+    from dropmyinfo.adapters.outbound.postgres.job_store import PgJobStore
+
+    data = b"lost queue message"
+    uid = await _start(env, data, "q.txt")
+
+    def lost(*a: Any, **k: Any) -> None:
+        raise Crash()
+
+    monkeypatch.setattr(env.queue, "enqueue", lost)
+    with pytest.raises(Crash):
+        await env.client.post(f"/api/v1/uploads/{uid}/complete", headers=H)
+    assert await env.scalar("SELECT state FROM jobs") == "queued"
+    url = env.engine.url.set(drivername="postgresql+psycopg").render_as_string(hide_password=False)
+    store = PgJobStore(create_engine(url))
+    later = NOW + timedelta(minutes=10)
+    stale = store.stale_jobs(later, later - timedelta(minutes=5), later - timedelta(minutes=2))
+    assert [step for _, step in stale] == ["extract"]
+
+
+async def test_concurrent_completes_and_concurrent_drops_make_one_item(env: Env) -> None:
+    """같은 업로드의 완료 연타, 같은 파일을 두 곳에서 동시에 드롭 → 자료 하나 (Phase 44 동시성)."""
+    data = b"same file dropped twice at once"
+    uid = await _start(env, data, "a.txt")
+    rs = await asyncio.gather(
+        *[env.client.post(f"/api/v1/uploads/{uid}/complete", headers=H) for _ in range(5)]
+    )
+    assert all(r.status_code == 200 for r in rs), [r.text for r in rs]
+    assert len({r.json()["item_id"] for r in rs}) == 1
+    u1, u2, u3 = [await _start(env, data, f"copy{i}.txt") for i in range(3)]
+    rs = await asyncio.gather(
+        *[env.client.post(f"/api/v1/uploads/{u}/complete", headers=H) for u in (u1, u2, u3)]
+    )
+    assert all(r.status_code == 200 for r in rs), [r.text for r in rs]
+    assert len({r.json()["item_id"] for r in rs}) == 1
+    assert await env.scalar("SELECT count(*) FROM items") == 1
+    assert await env.scalar("SELECT count(*) FROM jobs") == 1
+
+
+async def test_disk_full_reports_storage_full_and_retry_succeeds(
+    env: Env, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """디스크 부족(ENOSPC) → 507 STORAGE_FULL(재시도 가능), 아무것도 만들지 않음. 공간이 생기면 같은 업로드를 다시 완료."""
+    import errno
+
+    data = b"disk full then ok"
+    uid = await _start(env, data, "full.txt")
+    blobs = _service(env)._blobs
+    real = blobs.put
+
+    def full(*a: Any, **k: Any) -> Any:
+        raise OSError(errno.ENOSPC, "No space left on device")
+
+    monkeypatch.setattr(blobs, "put", full)
+    r = await env.client.post(f"/api/v1/uploads/{uid}/complete", headers=H)
+    assert r.status_code == 507 and r.json()["code"] == "STORAGE_FULL" and r.json()["retryable"] is True
+    assert await env.scalar("SELECT count(*) FROM items") == 0
+    monkeypatch.setattr(blobs, "put", real)
+    ok = await env.client.post(f"/api/v1/uploads/{uid}/complete", headers=H)
+    assert ok.status_code == 200, ok.text
+    assert await env.scalar("SELECT count(*) FROM items") == 1

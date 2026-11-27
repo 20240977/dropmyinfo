@@ -244,9 +244,14 @@ class UploadService:
                 processing_state="STORED",
                 job_step="extract",
             )
-            await self._repo.create_item(new, now)
-            self._queue.enqueue(new.job_id, "extract")
-            result = {"item_id": str(new.item_id), "job_id": str(new.job_id), "duplicate": False}
+            # 자료 등록과 업로드 완료 표시를 한 트랜잭션으로: 커밋 직후 죽어도 재시도가 자료를 또 만들지 않는다
+            result = await self._repo.create_item(
+                new, now, upload_id=upload_id, dedupe=rec.duplicate_policy == "add_source"
+            )
+            if result.get("job_id") == str(new.job_id):
+                self._queue.enqueue(new.job_id, "extract")
+            self._cleanup(upload_id)
+            return result
         await self._repo.finish_upload(upload_id, "completed", result)
         self._cleanup(upload_id)
         return result

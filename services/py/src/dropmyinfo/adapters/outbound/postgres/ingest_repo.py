@@ -21,6 +21,14 @@ async def add_event(conn: AsyncConnection, type_: str, payload: dict[str, Any]) 
     )
 
 
+async def _mark_upload(conn: Any, upload_id: UUID | None, result: dict[str, Any]) -> None:
+    if upload_id is not None:
+        await conn.execute(
+            text("UPDATE uploads SET state = 'completed', result = CAST(:r AS jsonb) WHERE id = :id"),
+            {"id": upload_id, "r": json.dumps(result)},
+        )
+
+
 class PgIngestRepository:
     def __init__(self, engine: AsyncEngine) -> None:
         self._engine = engine
@@ -133,8 +141,52 @@ class PgIngestRepository:
                 {"id": upload_id, "s": state, "r": json.dumps(result) if result else None},
             )
 
-    async def create_item(self, new: NewItem, now: datetime) -> None:
+    async def create_item(
+        self, new: NewItem, now: datetime, *, upload_id: UUID | None = None, dedupe: bool = False
+    ) -> dict[str, Any]:
         async with self._engine.begin() as conn:
+            if upload_id is not None:
+                # 같은 업로드의 완료 요청이 동시에·다시 와도 한 번만 만든다 (Phase 44)
+                row = (
+                    await conn.execute(
+                        text("SELECT state, result FROM uploads WHERE id = :id FOR UPDATE"), {"id": upload_id}
+                    )
+                ).first()
+                if row is not None and row.state == "completed" and row.result:
+                    return dict(row.result)
+            if dedupe:
+                # 같은 내용을 두 곳에서 동시에 올려도 자료는 하나 (해시 단위 트랜잭션 잠금)
+                await conn.execute(
+                    text("SELECT pg_advisory_xact_lock(hashtextextended(:sha, 0))"), {"sha": new.blob_sha256}
+                )
+                existing = (
+                    await conn.execute(
+                        text(
+                            "SELECT i.id FROM item_versions v JOIN items i ON i.current_version_id = v.id "
+                            "WHERE v.blob_sha256 = :sha AND i.deleted_at IS NULL ORDER BY i.saved_at LIMIT 1"
+                        ),
+                        {"sha": new.blob_sha256},
+                    )
+                ).first()
+                if existing is not None:
+                    if new.source_id:
+                        await conn.execute(
+                            text(
+                                "INSERT INTO item_sources (item_id, source_id, relative_path, url, first_seen_at) "
+                                "VALUES (:id, :src, :rp, :url, :now) "
+                                "ON CONFLICT (item_id, source_id, relative_path) DO UPDATE SET missing_at = NULL"
+                            ),
+                            {
+                                "id": existing.id,
+                                "src": new.source_id,
+                                "rp": new.relative_path or new.original_name,
+                                "url": new.url,
+                                "now": now,
+                            },
+                        )
+                    dup = {"item_id": str(existing.id), "job_id": None, "duplicate": True}
+                    await _mark_upload(conn, upload_id, dup)
+                    return dup
             await conn.execute(
                 text(
                     """
@@ -236,6 +288,9 @@ class PgIngestRepository:
             await add_event(
                 conn, "job.updated", {"job_id": new.job_id, "item_id": new.item_id, "state": "queued"}
             )
+            result = {"item_id": str(new.item_id), "job_id": str(new.job_id), "duplicate": False}
+            await _mark_upload(conn, upload_id, result)
+            return result
 
     async def add_item_source(
         self, item_id: UUID, source_id: UUID, relative_path: str, url: str | None, now: datetime

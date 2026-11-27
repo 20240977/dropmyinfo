@@ -512,12 +512,14 @@ ID는 정렬 가능한 UUIDv7을 쓴다.
 - 큐 전송은 **커밋 이후**에만 한다. 커밋 직후 프로세스가 죽어 전송이 누락되는 경우를 위해 `worker` 시작 시와 1분마다 `reconciler`가 `state IN (queued, running)`이고 `heartbeat_at`이 5분 이상 지난 작업을 다시 큐에 넣는다(NFR-REL-002).
 - 각 단계 actor는 시작할 때 `SELECT ... FOR UPDATE SKIP LOCKED`로 작업을 점유하고 `heartbeat_at`을 30초마다 갱신한다.
 - 같은 작업이 두 번 전달돼도 단계별 산출물은 `(item_version_id, step, processor_version)` 유일 키로 한 번만 만들어진다.
+- 업로드 완료(Phase 44): 자료·버전·작업 생성과 업로드 `completed` 표시를 **한 트랜잭션**으로 한다. 트랜잭션은 업로드 행을 `FOR UPDATE`로 잠그고, 이미 완료면 저장된 결과를 돌려준다. `add_source` 정책이면 해시 단위 `pg_advisory_xact_lock` 안에서 같은 내용의 자료를 다시 찾는다. 그래서 커밋 직후 크래시 뒤 재시도, 완료 요청 연타, 같은 파일을 두 곳에서 동시에 드롭해도 자료는 하나다. 원본 저장 직후·DB 등록 전에 죽으면 원본만 남고, 같은 업로드 재시도가 그 원본을 그대로 쓴다(남은 원본은 무결성 검사가 찾는다, NFR-REL-003). 큐 전송은 새로 만든 작업일 때만 한다.
 
 ### 8.4 이벤트와 SSE
 
 - 상태를 바꾸는 트랜잭션은 같은 트랜잭션 안에서 `events` 테이블에 행을 추가한다(`seq BIGSERIAL`).
 - 커밋 후 Redis 채널 `dmi:events`에 `seq`만 발행한다.
 - `GET /api/v1/events`(SSE)는 연결 시 `Last-Event-ID` 이후의 이벤트를 DB에서 먼저 보내고, 이후 Redis 알림을 받으면 DB에서 읽어 보낸다. 이벤트 누락과 중복을 막는다.
+- 브라우저는 마지막으로 받은 `seq`를 기억한다. 같거나 작은 번호의 이벤트는 버리고, 연결이 완전히 끊겨 직접 다시 붙을 때는 `?after=<seq>`로 이어 받는다(Phase 44). 브라우저 자동 재연결은 `Last-Event-ID`를 스스로 보낸다.
 - 이벤트 종류: `job.updated`, `item.updated`, `answer.delta`, `answer.completed`, `run.updated`, `system.status`
 - `events`는 7일 지난 행을 매일 정리한다.
 - Nginx는 `/api/v1/events`에 `proxy_buffering off`, `proxy_read_timeout 1h`를 적용한다. 서버는 15초마다 주석 줄(`: ping`)을 보낸다.
@@ -1420,6 +1422,24 @@ item_score  = max(chunk_score) + 0.3 × second_best(chunk_score)
 - 재색인(`POST /processing/reindex {item_ids?}`)은 원본과 추출 결과를 두고 검색 색인만 다시 만든다. 설정 > 처리 탭의 확인 창에 예상 시간(조각 수 ÷ 6.5/초 + 자료 수 ÷ 20/초)과 영향을 보여 준다. 개발 DB 전체는 조각 7만 개라 약 3시간이다.
 - 재색인 결과 비교: 옛 방식으로 만든 색인(같은 본문 중복 임베딩)은 첫 재색인 때 지금 규칙으로 바뀌어 순위가 달라질 수 있다. 의미 검색만으로 걸린 하한 근처 결과는 HNSW 근사 탐색이라 벡터를 새로 넣으면 조금 달라질 수 있다. 그래서 '결과 동일'은 단어로 맞은 결과 집합으로 확인한다.
 - 처리기 판 변경 재처리(`POST /processing/reprocess-stale`): 자료별 extract 기록(`job_step_outputs.processor_version`)에 있는 추출기 중 판이 지금과 다른 것이 있으면 다시 추출한다. 새로 생긴 추출기만으로는 다시 하지 않는다.
+
+### 18.2-2 장애 주입과 복구 결과 (Phase 44, NFR-REL-001~006, AC-07)
+
+| 장애 | 확인 방법 | 결과 |
+|---|---|---|
+| 처리 중 worker 강제 종료(SIGKILL) | `fault.spec.ts`: 21개 처리 중 `docker kill` → 3초 뒤 시작 | 멈춘 작업은 heartbeat 5분 경과 뒤 reconciler가 다시 보내 모두 끝남. 자료 중복 0, 버전당 작업 중복 0. 복구까지 최대 약 6분 |
+| Redis 재시작 | 14개 접수 직후 `docker restart` | AOF로 큐가 남고, 빠진 것은 reconciler가 채움. 모두 끝남, 중복 0 |
+| 원본 저장 직후·DB 등록 전 크래시 | 컴포넌트 시험(예외 주입) | 원본만 남음 → 같은 업로드 재시도로 자료 1·원본 1 |
+| DB 커밋 직후·응답 전 크래시 | 컴포넌트 시험(두 중복 정책) | **결함 발견·수정**: `new_item` 정책 재시도가 자료를 하나 더 만들었다 → 8.3 한 트랜잭션 처리 |
+| 큐 전송 전 크래시 | 컴포넌트 시험 | 작업이 queued로 남고 reconciler 대상에 잡힘 |
+| 완료 요청 연타·같은 파일 동시 드롭 | 컴포넌트 시험(5회 동시 완료, 서로 다른 업로드 3개 동시 완료) | **결함 발견·수정**: 동시 요청이 각각 자료를 만들었다 → 업로드 행 잠금·해시 잠금으로 자료 1·작업 1 |
+| 메시지 중복 전달 | 단위 시험 `test_second_delivery_not_claimed` | 두 번째 전달은 점유하지 못하고 끝남 |
+| SSE 이벤트 중복·끊김 | 단위 시험 `events.test.tsx` | **결함 발견·수정**: 직접 재연결 때 끊긴 사이 이벤트를 놓치고 중복을 거르지 않았다 → 8.4 |
+| 디스크 부족 | 컴포넌트 시험(ENOSPC 주입) | 507 `STORAGE_FULL`(재시도 가능), 아무것도 만들지 않음. 공간이 생기면 같은 업로드 완료 |
+| Tika·OCR·임베딩·브리지 중단 | `fault.spec.ts`: 네 서비스 정지 후 TXT·RTF 저장 | 키워드 검색·원본 내려받기·상세 화면 정상. 서비스가 돌아온 뒤 자동 재시도·실패 재시도로 모두 READY |
+| 인터넷 차단 | worker를 `egress` 망에서 분리 후 URL 저장 | 자료는 저장되고 받아오기는 `URL_FETCH_FAILED`로 끝남(멈추지 않음). 로컬 원본·검색 정상. api는 원래 `egress`에 없다 |
+| 컨테이너 전체 삭제·재생성(AC-07) | `docker compose down` → `up -d` | 자료·버전·청크·임베딩·메모·주석·관계·원본 수와 원본 해시 목록, 같은 검색 결과가 그대로. 원본 하나를 내려받아 SHA-256 재확인 |
+| 빈 mount 겹침 | 단위 시험(`decide_gate`) | 원본은 있는데 DB가 비면 시작을 멈추고 안내(Phase 5부터) |
 
 ### 18.3 마이그레이션
 
