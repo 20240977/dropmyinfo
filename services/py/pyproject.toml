@@ -1,6 +1,6 @@
 [project]
 name = "dropmyinfo"
-version = "0.1.0"
+version = "0.2.0"
 description = "DropMyInfo 로컬 개인 검색 엔진 백엔드 (api + worker 공용 패키지)"
 requires-python = ">=3.12,<3.13"
 dependencies = [
