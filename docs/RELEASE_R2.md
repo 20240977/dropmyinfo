@@ -34,3 +34,31 @@
 1. ~~혼합 검색 p95 재측정~~ 완료(1,043ms). 검색 품질은 시험 자료 정리 뒤 재측정(`scripts/dev/search_quality.py`).
 2. PRD 부록 A 완료 정의 체크리스트 항목별 대조표.
 3. 프로토타입 SHA-256·문서 버전 갱신, `v0.2.0`(R2) 태그.
+
+## 4. PRD 부록 A 완료 정의 대조 (2026-11-27)
+
+| # | 완료 조건 | 판정 | 근거(시험·기록) |
+|---|---|---|---|
+| 1 | Docker Compose로 전체 서비스가 시작된다 | 통과 | `scripts\start.ps1`, `fault.spec.ts` D3(전체 삭제 후 `compose up`), 모든 E2E |
+| 2 | 내부 OneDrive 경로 차단, 사용자가 고른 OneDrive 원본·내보내기 위치는 정상 | 통과(차단은 자동, 허용은 설계·수동) | `scripts/tests/DmiPreflight.Tests.ps1`, `test_http_security_and_gate.py`. 허용 쪽은 브라우저 폴더 핸들만 써서 위치 제한이 없음(설계서 7.x) |
+| 3 | 모든 영구 데이터가 승인된 로컬 bind mount에 저장된다 | 통과 | `test_compose_policy.py`(이름 있는 볼륨 금지·데이터 루트 아래만) |
+| 4 | PDF·DOCX·XLSX·PPTX·TXT·PNG/JPG·공개 URL 저장 | 통과 | `ac01.spec.ts`(8종 한 번에 접수→검색 가능) |
+| 5 | 원본 해시와 불변 보존 검증 | 통과 | 무결성 검사(`maintenance.spec.ts`), 원본 읽기 전용 보관, `fault.spec.ts` D3 원본 SHA-256 재확인 |
+| 6 | 한국어·영어 OCR 결과 검색 | 통과 | `ac01.spec.ts`(한국어 스크린숏), `retry.spec.ts`(OCR 재시도) |
+| 7 | Excel 결과가 시트·셀 위치 표시 | 통과 | `test_extractors_more.py`(시트·범위·병합 셀), 뷰어 시트 탭 |
+| 8 | 정확·부분 문자열·의미 검색 통합 | 통과 | `search.spec.ts`, 검색 품질 측정(오염 전 Recall@5 0.90) — 재측정은 3장 |
+| 9 | 검색 결과에서 원문 열기 | 통과 | `search.spec.ts`, `keyboard.spec.ts`(키보드로 위치 링크) |
+| 10 | AI 요약·질문 답변에 원문 근거 연결 | 통과 | `ask.spec.ts`(AC-04 인용→원문 위치, AC-05 근거 없음) |
+| 11 | 사용자 수정값이 AI 재분석에 덮어써지지 않음 | 통과 | `ac06.spec.ts` |
+| 12 | 2D·3D 탐험이 실제 자료와 연결 | 통과 | `explore.spec.ts`, `explore3d.spec.ts`(AC-09) |
+| 13 | WebGL 없이 2D 탐험 | 통과 | `explore3d.spec.ts`(AC-10) |
+| 14 | 컨테이너 재생성 후 데이터 유지 | 통과 | `fault.spec.ts` D3(AC-07) |
+| 15 | 전체 내보내기와 복원 검증 | 통과 | `export.spec.ts`(AC-11), `backup.spec.ts`(복원 검증), 새 데이터 루트 복원 실측(Phase 39) |
+| 16 | 실패 작업 확인·재시도 | 통과 | `retry.spec.ts`, `keyboard.spec.ts` |
+| 17 | 9개 화면 구조가 기준 HTML과 일치 | 통과 | `structure.spec.ts`, `visual.spec.ts` |
+| 18 | 컴퓨터 비서 8개 카드·설정 5개 탭 순서 | 통과 | `structure.spec.ts` |
+| 19 | 빈 초기 상태에서 가상 자료·통계·AI 답변 0개 | 통과 | `visual.spec.ts`(빈 데이터 루트), `structure.spec.ts`, 시스템 상태 '가상 예시 데이터 0개' |
+| 20 | 1180·820·560px 반응형 전환이 시각 회귀에서 일치 | 통과 | `visual.spec.ts` 32/32(Chromium·Edge), `responsive.spec.ts` |
+| 21 | OAuth 토큰·인증 URL·원문 전체가 로그에 없음 | 통과 | `log-audit.spec.ts`, `test_log_audit.py`, `dropmyinfo audit-logs` |
+
+21개 조건 모두 자동 시험이나 실측 기록으로 확인했다. 2번의 "OneDrive 사용자 자료 허용"만 자동 시험 대신 설계와 수동 확인에 기댄다.
