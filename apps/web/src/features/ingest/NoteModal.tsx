@@ -35,7 +35,8 @@ export function NoteModal() {
         },
       })
       close()
-      await qc.invalidateQueries()
+      // 새로 고침을 기다리지 않고 바로 화면을 넘긴다(느린 상태 조회가 화면 전환을 막지 않게, Phase 48)
+      void qc.invalidateQueries()
       navigate(`/items/${res.item_id}?tab=summary`)
       toast('메모를 저장했습니다', '사용자가 직접 작성한 내용만 저장했습니다.')
     } catch (e) {

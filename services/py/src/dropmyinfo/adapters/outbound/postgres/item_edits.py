@@ -303,6 +303,15 @@ class PgItemEditRepository:
                 text("UPDATE items SET deleted_at = :d, updated_at = :now WHERE id = :id"),
                 {"d": now if deleted else None, "now": now, "id": item_id},
             )
+            # 삭제함 자료의 청크는 검색 색인(WHERE is_current 부분 색인)에서 뺀다. 빼지 않으면 큰 자료를 삭제함에
+            # 넣었을 때 검색이 후보를 끝없이 걸러 내느라 수십 초 걸린다(Phase 48). 복원하면 현재 버전 청크만 되돌린다.
+            await conn.execute(
+                text(
+                    "UPDATE chunks c SET is_current = (NOT :d AND c.version_id = i.current_version_id) "
+                    "FROM items i WHERE i.id = c.item_id AND c.item_id = :id"
+                ),
+                {"d": deleted, "id": item_id},
+            )
             await add_revision(conn, item_id, "deleted", not deleted, deleted, now)
             await add_event(conn, "item.updated", {"item_id": item_id, "deleted": deleted})
         return True

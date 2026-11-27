@@ -53,6 +53,30 @@ def build_app() -> FastAPI:
     )
 
 
+def wait_for_db(url: str, timeout_s: float = 90.0, interval_s: float = 2.0) -> None:
+    """DB가 연결을 받을 때까지 기다린다(Phase 48). 재부팅 직후처럼 DB보다 api가 먼저 뜨면
+    바로 죽고 재시작을 되풀이하던 것을 막는다. 시간 안에 안 되면 원래 오류를 그대로 낸다."""
+    import time
+
+    from sqlalchemy import create_engine, text
+    from sqlalchemy.exc import OperationalError
+
+    engine = create_engine(url.replace("+asyncpg", "+psycopg"), pool_pre_ping=True)
+    deadline = time.monotonic() + timeout_s
+    try:
+        while True:
+            try:
+                with engine.connect() as conn:
+                    conn.execute(text("SELECT 1"))
+                return
+            except OperationalError:
+                if time.monotonic() >= deadline:
+                    raise
+                time.sleep(interval_s)
+    finally:
+        engine.dispose()
+
+
 def backup_before_migration(settings: Any) -> None:
     """적용할 마이그레이션이 있고 자료가 있으면 먼저 백업한다 (구현설계서 18.3). 실패하면 시작을 멈춘다."""
     from datetime import UTC, datetime
@@ -82,6 +106,7 @@ def backup_before_migration(settings: Any) -> None:
 
 def run_server() -> None:
     settings = get_settings()
+    wait_for_db(settings.sqlalchemy_url())
     backup_before_migration(settings)
     run_migrations(settings.sqlalchemy_url())
     uvicorn.run(

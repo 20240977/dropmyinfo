@@ -38,7 +38,8 @@ test('ChatGPT 연결 서비스가 멈춰도 업로드와 검색은 정상이다'
     const st = await (await request.get('/api/v1/ai/status')).json()
     expect(st.status).toBe('unavailable')
     await page.goto('/settings?tab=ai')
-    await expect(page.getByTestId('ai-state')).toHaveText('연결 서비스 응답 없음')
+    // 멈춘 서비스로의 연결 시도는 제한 시간(2초)을 기다리므로, 같은 화면의 다른 조회와 겹치면 몇 초 걸릴 수 있다
+    await expect(page.getByTestId('ai-state')).toHaveText('연결 서비스 응답 없음', { timeout: 15_000 })
 
     const tag = `aioff${Date.now()}`
     const dir = mkdtempSync(join(tmpdir(), 'dmi-aioff-'))

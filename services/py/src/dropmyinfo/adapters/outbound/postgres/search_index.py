@@ -100,6 +100,14 @@ class PgSearchIndex:
                 ),
                 {"i": item_id, "v": version_id},
             )
+            # 처리 중에 삭제함으로 간 자료라면 새 청크도 검색 색인에 넣지 않는다(Phase 48)
+            conn.execute(
+                text(
+                    "UPDATE chunks SET is_current = false WHERE item_id = :i AND is_current "
+                    "AND EXISTS (SELECT 1 FROM items WHERE id = :i AND deleted_at IS NOT NULL)"
+                ),
+                {"i": item_id},
+            )
             refresh_search_fields_sync(conn, item_id)
             conn.execute(text("UPDATE items SET updated_at = :now WHERE id = :i"), {"i": item_id, "now": now})
         return len(chunks)

@@ -4,7 +4,10 @@ import { expect, test } from '@playwright/test'
 test.setTimeout(120_000)
 
 async function openCard(page: import('@playwright/test').Page, title: string) {
-  await page.getByRole('button', { name: new RegExp(`^\\S*\\s*${title}`) }).first().click()
+  await page
+    .getByRole('button', { name: new RegExp(`^\\S*\\s*${title}`) })
+    .first()
+    .click()
 }
 
 test('8개 카드가 프로토타입 순서로 있고 각 카드가 실제 결과 패널을 연다', async ({ page, request }) => {
@@ -29,7 +32,8 @@ test('8개 카드가 프로토타입 순서로 있고 각 카드가 실제 결�
   const services = page.getByLabel('서비스 상태')
   await expect(services.locator('.field-label', { hasText: '데이터베이스' })).toContainText('정상')
   await expect(services.locator('.field-label', { hasText: '작업 큐' })).toContainText('정상')
-  await expect(page.locator('.field-label', { hasText: 'CPU 사용률' })).toContainText('로컬 에이전트 연결 후 제공') // 실측 불가는 꾸며 내지 않는다
+  // 에이전트가 있으면 실측값, 없으면 '로컬 에이전트 연결 후 제공'(실측 불가는 꾸며 내지 않는다)
+  await expect(page.locator('.field-label', { hasText: 'CPU 사용률' })).toContainText(caps.live_metrics ? /\d+(\.\d+)?%/ : '로컬 에이전트 연결 후 제공')
   await expect(page.getByText(/측정 시각/)).toBeVisible()
 
   await openCard(page, '저장공간')

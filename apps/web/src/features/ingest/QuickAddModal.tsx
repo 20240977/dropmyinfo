@@ -27,7 +27,8 @@ export function QuickAddModal() {
     try {
       const res = await api<{ item_id: string; duplicate: boolean }>('/ingest/url', { method: 'POST', body: { url: value } })
       close()
-      await qc.invalidateQueries()
+      // 새로 고침을 기다리지 않고 바로 화면을 넘긴다(느린 상태 조회가 화면 전환을 막지 않게, Phase 48)
+      void qc.invalidateQueries()
       if (res.duplicate) {
         navigate(`/items/${res.item_id}`)
         toast('이미 저장한 URL입니다', '같은 주소를 새로 만들지 않고 기존 자료를 열었습니다.')
@@ -61,7 +62,8 @@ export function QuickAddModal() {
     try {
       const r = await api<{ item_id: string }>('/ingest/text', { method: 'POST', body: { title: null, body: text, tags: [] } })
       close()
-      await qc.invalidateQueries()
+      // 새로 고침을 기다리지 않고 바로 화면을 넘긴다(느린 상태 조회가 화면 전환을 막지 않게, Phase 48)
+      void qc.invalidateQueries()
       navigate(`/items/${r.item_id}`)
       toast('붙여 넣은 글을 메모로 저장했습니다', `${text.length.toLocaleString()}자`)
     } catch (err) {

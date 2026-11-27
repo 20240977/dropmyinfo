@@ -10,8 +10,7 @@ import type { IngestProgress, LocalFile } from '../../fs/types'
 import { ingestFiles } from '../../fs/uploader'
 import { useUi } from '../../state/ui'
 
-const ACCEPT =
-  '.pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt,.md,.markdown,.csv,.json,.html,.htm,.jpg,.jpeg,.png,.webp,.gif,text/markdown,text/plain'
+const ACCEPT = '.pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt,.md,.markdown,.csv,.json,.html,.htm,.jpg,.jpeg,.png,.webp,.gif,text/markdown,text/plain'
 
 type DirectoryPicker = (o: { id?: string; mode: 'read' | 'readwrite' }) => Promise<{
   name: string
@@ -69,18 +68,15 @@ export function useFileActions() {
 
   const finish = useCallback(
     async (p: IngestProgress) => {
-      await qc.invalidateQueries()
+      // 새로 고침을 기다리지 않고 바로 화면을 넘긴다(느린 상태 조회가 화면 전환을 막지 않게, Phase 48)
+      void qc.invalidateQueries()
       navigate('/inbox')
       const parts = [`${p.added}개 파일을 접수했습니다`]
       if (p.duplicates) parts.push(`중복 ${p.duplicates}개는 기존 자료에 연결`)
       if (p.tooLarge.length) parts.push(`크기 제한 초과 ${p.tooLarge.length}개`)
       if (p.failed.length) parts.push(`실패 ${p.failed.length}개`)
       if (p.truncated) parts.push('처음 5,000개만 연결')
-      toast(
-        p.failed.length ? '일부 자료를 연결하지 못했습니다' : '실제 PC 자료를 연결했습니다',
-        parts.join(' · '),
-        p.failed.length ? 'error' : 'success',
-      )
+      toast(p.failed.length ? '일부 자료를 연결하지 못했습니다' : '실제 PC 자료를 연결했습니다', parts.join(' · '), p.failed.length ? 'error' : 'success')
     },
     [qc, navigate, toast],
   )

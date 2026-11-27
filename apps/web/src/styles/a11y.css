@@ -24,7 +24,7 @@ mark { color: var(--text); }
   .global-search { height: auto; min-height: 46px; }
   .global-search input { min-height: 44px; }
   .hero-query input, .hero-query .primary-btn { min-height: 44px; }
-  .item-title { display: inline-flex; align-items: center; min-height: 44px; } /* 표 안 자료 이름 링크 */
+  .item-title { display: inline-flex; align-items: center; min-height: 44px; min-width: 44px; } /* 표 안 자료 이름 링크(이름이 짧아도 44px) */
   .settings-nav button { min-height: 44px; min-width: 44px; } /* 좁은 화면의 설정 탭(가로 목록) */
   .location, .compare-pick { display: inline-flex; align-items: center; min-height: 44px; min-width: 44px; } /* 검색 결과 위치 링크·비교 체크(라벨 전체가 누르는 영역) */
 }

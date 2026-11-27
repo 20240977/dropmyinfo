@@ -89,6 +89,8 @@ services:
       - ${DMI_DATA_ROOT}/config/db-password:/run/dmi/db-password:ro
     networks: [backend]
     mem_limit: 2g
+    # Docker 기본 /dev/shm(64MB)로는 VACUUM·병렬 질의의 공유 메모리가 모자라 'No space left on device'로 실패한다(Phase 48)
+    shm_size: 1g
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U dropmyinfo -d dropmyinfo"]
       interval: 5s

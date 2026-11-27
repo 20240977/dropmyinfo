@@ -18,9 +18,12 @@ async function call(page: Page, method: string, path: string, body?: unknown): P
   )
 }
 
+// 그 단어가 실제로 일치한 결과만 센다. 자료가 적으면 의미 검색이 단어가 없는 비슷한 글도 돌려준다
 async function found(request: APIRequestContext, q: string, id: string): Promise<boolean> {
   const r = await (await request.get(`/api/v1/search?q=${encodeURIComponent(q)}`)).json()
-  return (r.items as Array<{ id: string }>).some((i) => i.id === id)
+  return (r.items as Array<{ id: string; display_title: string; matches: Array<{ snippet?: string }> }>).some(
+    (i) => i.id === id && (i.display_title.includes(q) || i.matches.some((m) => (m.snippet ?? '').includes(q))),
+  )
 }
 
 async function note(page: Page, request: APIRequestContext, body: string): Promise<string> {

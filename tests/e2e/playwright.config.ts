@@ -5,6 +5,8 @@ export default defineConfig({
   timeout: 120_000,
   fullyParallel: false,
   workers: 1,
+  globalSetup: './global-setup.ts',
+  globalTeardown: './global-teardown.ts',
   reporter: [['list']],
   use: {
     baseURL: process.env.DMI_BASE_URL ?? 'http://127.0.0.1:17831',

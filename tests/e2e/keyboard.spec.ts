@@ -1,5 +1,8 @@
 // Phase 45 D1: 키보드만으로 핵심 흐름(메모 작성·검색·재시도·탐험), 대화상자 포커스 가두기·되돌리기, 단계 알림
 import { execFileSync } from 'node:child_process'
+import { mkdtempSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { expect, test, type Page } from '@playwright/test'
 
 test.setTimeout(180_000)
@@ -80,7 +83,21 @@ test('키보드만으로 검색하고 결과를 연다', async ({ page }) => {
 })
 
 test('키보드만으로 실패 작업의 재시도 창을 열고 닫는다', async ({ page }) => {
-  test.skip(sql("select count(*) from jobs where state='failed'") === '0', '실패 작업이 있어야 한다')
+  // 시험용 자료를 하나 만들고, 처리가 끝난 뒤 '재시도 가능한 실패'로 바꿔 둔다(다른 시험이 남긴 실패에 기대지 않는다)
+  const name = `kbdretry_${Date.now()}.txt`
+  const dir = mkdtempSync(join(tmpdir(), 'dmi-kbd-'))
+  writeFileSync(join(dir, name), `키보드 재시도 시험 ${name}`)
+  await page.goto('/')
+  const chooser = page.waitForEvent('filechooser')
+  await page.getByRole('button', { name: '파일 선택' }).first().click()
+  await (await chooser).setFiles([join(dir, name)])
+  await expect(page).toHaveURL(/\/inbox$/, { timeout: 60_000 })
+  const where = `item_id = (select i.id from items i join item_versions v on v.id=i.current_version_id where v.original_name='${name}')`
+  await expect.poll(() => sql(`select state from jobs where ${where}`), { timeout: 120_000, intervals: [1000] }).toMatch(/succeeded|partial/)
+  sql(
+    `update jobs set state='failed', retryable=true, failed_step='ocr', error_code='OCR_FAILED', user_error_message='이미지 글자를 읽는 서비스에 연결하지 못했습니다.' where ${where}`,
+  )
+  sql(`update items set processing_state='RETRYABLE_FAILED' where id = (select item_id from jobs where ${where})`)
   await page.goto('/jobs')
   await page.locator('.topbar').waitFor()
   await tabUntil(page, async (p) => (await focused(p)) === '원인 확인 후 다시 시도', 200)

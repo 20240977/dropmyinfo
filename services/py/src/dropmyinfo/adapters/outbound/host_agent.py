@@ -7,13 +7,18 @@
 
 from __future__ import annotations
 
+import asyncio
 import os
+import time
 from pathlib import Path
 from typing import Any
 
 import httpx
 
 DEFAULT_URL = "http://host.docker.internal:17833"
+# 실측값은 잠깐 기억해 다시 쓴다. 에이전트가 값을 모으는 데 약 1초 걸리고, 여러 화면이 동시에 상태·기능을 물으면
+# 그만큼 화면 전환이 늦어진다(Phase 48). 에이전트가 꺼지면 늦어도 이 시간 안에 화면에 반영된다.
+METRICS_TTL_S = 10.0
 
 
 class HostAgentClient:
@@ -21,6 +26,8 @@ class HostAgentClient:
         self._token_file = config_dir / "agent-token"
         self._base = (base_url or os.environ.get("DMI_AGENT_URL") or DEFAULT_URL).rstrip("/")
         self._timeout = timeout
+        self._cached: tuple[float, tuple[str, dict[str, Any] | None]] | None = None
+        self._lock = asyncio.Lock()
 
     def _token(self) -> str | None:
         try:
@@ -30,7 +37,15 @@ class HostAgentClient:
         return value or None
 
     async def metrics(self) -> tuple[str, dict[str, Any] | None]:
-        """('ok', 값) · ('no_token', None) · ('down', None) · ('rejected', None)"""
+        """('ok', 값) · ('no_token', None) · ('down', None) · ('rejected', None). 결과는 METRICS_TTL_S초 동안 다시 쓴다."""
+        async with self._lock:  # 동시에 여러 요청이 와도 에이전트는 한 번만 부른다
+            if self._cached and time.monotonic() - self._cached[0] < METRICS_TTL_S:
+                return self._cached[1]
+            result = await self._fetch_metrics()
+            self._cached = (time.monotonic(), result)
+            return result
+
+    async def _fetch_metrics(self) -> tuple[str, dict[str, Any] | None]:
         token = self._token()
         if not token:
             return "no_token", None

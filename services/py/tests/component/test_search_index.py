@@ -247,3 +247,32 @@ def test_analysis_save_keeps_user_title_and_tags(eng: Any) -> None:
     with eng.begin() as c:
         c.execute(text("UPDATE settings SET value = 'false' WHERE key = 'ai.background_analysis'"))
     assert store.schedule_after_ingest(item, NOW) is None
+
+
+def test_trashed_item_chunks_leave_the_index_and_return_on_restore(eng: Any, pg_url: str) -> None:
+    """Phase 48: 삭제함 자료의 청크는 검색 색인 밖(is_current=false), 복원하면 현재 버전 청크만 돌아온다."""
+    import asyncio
+
+    from dropmyinfo.adapters.outbound.postgres.db import make_engine
+    from dropmyinfo.adapters.outbound.postgres.item_edits import PgItemEditRepository
+
+    item, v1 = make_item(eng)
+    index(eng, item, v1, ["첫판단어 휴지통 시험 본문"])
+    v2 = add_version(eng, item, 2)
+    index(eng, item, v2, ["둘째판단어 휴지통 시험 본문"])
+    assert hits(eng, "둘째판단어") == 1 and hits(eng, "첫판단어") == 0
+
+    async def flip(deleted: bool) -> None:
+        ae = make_engine(pg_url)
+        try:
+            assert await PgItemEditRepository(ae).set_deleted(item, deleted, NOW) is True
+        finally:
+            await ae.dispose()
+
+    asyncio.run(flip(True))
+    assert hits(eng, "둘째판단어") == 0  # 삭제함 → 색인에서 빠짐
+    # 처리 중에 삭제함으로 간 자료를 다시 색인해도 색인에 들어가지 않는다
+    index(eng, item, v2, ["둘째판단어 휴지통 시험 본문 다시"])
+    assert hits(eng, "둘째판단어") == 0
+    asyncio.run(flip(False))
+    assert hits(eng, "둘째판단어") == 1 and hits(eng, "첫판단어") == 0  # 현재 버전만 복원

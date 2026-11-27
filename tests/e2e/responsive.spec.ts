@@ -39,8 +39,19 @@ for (const [w, h] of SIZES) {
       )
       for (const path of ['/', '/assistant', '/inbox', '/search?q=%ED%9A%8C%EC%9D%98', '/recent', '/trash', '/jobs', '/settings', '/explore', `/items/${item}`]) {
         await open(page, path)
-        const over = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)
-        expect(over, `${path} @${w}px 가로 넘침`).toBeLessThanOrEqual(1)
+        // 불러오는 중의 일시적인 배치는 빼고, 화면이 자리 잡은 상태에서 잰다(최대 5초)
+        const over = () => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)
+        await expect.poll(over, { timeout: 5_000 }).toBeLessThanOrEqual(1).catch(() => undefined)
+        if ((await over()) > 1) {
+          // 실패하면 화면 밖으로 나간 요소를 함께 남긴다(원인 찾기용)
+          const wide = await page.evaluate(() =>
+            [...document.querySelectorAll<HTMLElement>('body *')]
+              .filter((el) => el.getBoundingClientRect().right > document.documentElement.clientWidth + 1 && el.getBoundingClientRect().width > 0)
+              .slice(0, 5)
+              .map((el) => `${el.tagName}.${el.className} "${(el.textContent ?? '').trim().slice(0, 40)}"`),
+          )
+          expect(await over(), `${path} @${w}px 가로 넘침: ${wide.join(' | ')}`).toBeLessThanOrEqual(1)
+        }
       }
     })
 
