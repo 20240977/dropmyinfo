@@ -61,6 +61,9 @@ def make_pdf(path: Path, pages: list[str]) -> None:
     c = canvas.Canvas(str(path), pagesize=A4)
     for text in pages:
         y = 800
+        if text == "[scan]":  # 글자 없이 그림만 있는 쪽(스캔본 흉내)
+            c.rect(72, 300, 400, 400, fill=1)
+            text = ""
         for line in text.split("\n"):
             c.drawString(72, y, line)
             y -= 16
@@ -71,15 +74,34 @@ def make_pdf(path: Path, pages: list[str]) -> None:
 def test_pdf_pages_and_ocr_candidates(tmp_path: Path) -> None:
     p = tmp_path / "assignment.pdf"
     make_pdf(
-        p, ["Network programming assignment\nImplement a TCP socket server.", "", "Deadline: December 3"]
+        p,
+        [
+            "Network programming assignment\nImplement a TCP socket server.",
+            "[scan]",
+            "Deadline: December 3",
+            "",
+        ],
     )
     doc = PdfExtractor().extract(src(p, "application/pdf"))
     assert {b.location["page"] for b in doc.blocks} == {1, 3}
+    # 그림만 있는 2쪽은 OCR 대상, 아무것도 없는 4쪽은 빈 쪽이라 건너뛴다 (Phase 43)
     assert doc.needs_ocr_pages == (2,)
-    assert doc.metadata["page_count"] == 3
+    assert doc.metadata["blank_pages"] == 1
+    assert doc.metadata["page_count"] == 4
     assert location_label(doc.blocks[0].location) == "PDF 1쪽"
     thumb = render_pdf_page(p, 1, tmp_path / "thumb.png")
     assert thumb.stat().st_size > 100
+
+
+def test_pdf_with_thousands_of_blank_pages_needs_no_ocr(tmp_path: Path) -> None:
+    p = tmp_path / "blank.pdf"
+    c = canvas.Canvas(str(p), pagesize=A4)
+    for _ in range(1500):
+        c.showPage()
+    c.save()
+    doc = PdfExtractor().extract(src(p, "application/pdf"))
+    assert doc.needs_ocr_pages == ()
+    assert doc.metadata["blank_pages"] == 1500
 
 
 def test_pdf_page_limit_warns(tmp_path: Path) -> None:

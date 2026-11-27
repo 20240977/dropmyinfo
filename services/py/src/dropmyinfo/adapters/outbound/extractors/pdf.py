@@ -45,6 +45,7 @@ class PdfExtractor:
             limit = min(total, self._max_pages)
             blocks: list[Block] = []
             needs_ocr: list[int] = []
+            blank = 0
             warnings: list[str] = []
             for idx in range(limit):
                 page_no = idx + 1
@@ -53,12 +54,17 @@ class PdfExtractor:
                     textpage = page.get_textpage()
                     text = textpage.get_text_range()
                     textpage.close()
+                    paras = _split_paragraphs(text)
+                    short = sum(len(p) for p in paras) < MIN_TEXT_CHARS
+                    # 그려진 것이 하나도 없는 빈 쪽은 OCR하지 않는다(빈 쪽 수천 장으로 OCR을 붙잡는 파일 방지, Phase 43)
+                    empty = short and next(iter(page.get_objects(max_depth=1)), None) is None
                     page.close()
                 except pdfium.PdfiumError:
                     warnings.append(f"{page_no}쪽을 읽지 못했습니다.")
                     continue
-                paras = _split_paragraphs(text)
-                if sum(len(p) for p in paras) < MIN_TEXT_CHARS:
+                if empty:
+                    blank += 1
+                elif short:
                     needs_ocr.append(page_no)
                 for p in paras:
                     blocks.append(Block("paragraph", p, {"type": "pdf_page", "page": page_no}))
@@ -69,7 +75,11 @@ class PdfExtractor:
             return NormalizedDocument(
                 blocks=tuple(blocks),
                 title_hint=title,
-                metadata={"page_count": total, **{k.lower(): v for k, v in meta.items()}},
+                metadata={
+                    "page_count": total,
+                    "blank_pages": blank,
+                    **{k.lower(): v for k, v in meta.items()},
+                },
                 needs_ocr_pages=tuple(needs_ocr),
                 warnings=tuple(warnings),
             )

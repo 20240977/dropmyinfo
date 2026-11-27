@@ -17,9 +17,10 @@ import re
 import unicodedata
 from typing import Any
 
+from dropmyinfo.domain.filenames import strip_invisible_name, windows_safe
+
 MANIFEST = "manifest.sha256"
 _FORBIDDEN = re.compile(r'[<>:"/\\|?*\x00-\x1f]')
-_RESERVED = re.compile(r"^(con|prn|aux|nul|com[1-9]|lpt[1-9])$", re.IGNORECASE)
 
 README = """DropMyInfo 내보내기
 
@@ -37,17 +38,14 @@ README = """DropMyInfo 내보내기
 
 def safe_base(title: str, item_id: str) -> str:
     """ZIP 안 파일 이름(확장자 제외): 금지 문자·예약 이름·경로 구분자를 없애고 자료 id 앞 8자리를 붙인다."""
-    t = unicodedata.normalize("NFC", title or "").strip()
-    t = _FORBIDDEN.sub("_", t).strip(" .")[:80] or "자료"
-    if _RESERVED.match(t):
-        t = f"_{t}"
-    return f"{t}_{item_id[:8]}"
+    t = windows_safe(_FORBIDDEN.sub("_", unicodedata.normalize("NFC", title or "")), "자료")
+    return f"{t[:80].rstrip(' .')}_{item_id[:8]}"
 
 
 def original_name(title: str, item_id: str, original: str, ext: str) -> str:
     suffix = ""
     if "." in original.rsplit("/", 1)[-1]:
-        suffix = "." + _FORBIDDEN.sub("_", original.rsplit(".", 1)[-1])[:16]
+        suffix = "." + _FORBIDDEN.sub("_", strip_invisible_name(original.rsplit(".", 1)[-1]))[:16]
     elif ext and ext not in ("FILE", "NOTE", "URL"):
         suffix = "." + ext.lower()
     elif ext == "NOTE":

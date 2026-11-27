@@ -23,6 +23,7 @@ from starlette.background import BackgroundTask
 
 from dropmyinfo.adapters.inbound.http.errors import ApiError
 from dropmyinfo.adapters.outbound.export_zip import build_export
+from dropmyinfo.domain.filenames import strip_invisible_name
 
 router = APIRouter(prefix="/api/v1")
 
@@ -36,7 +37,7 @@ def export_path(data_dir: Path, job_id: UUID) -> Path:
 
 
 def _download_name(label: str, now_s: str) -> str:
-    safe = re.sub(r'[<>:"/\\|?*\x00-\x1f]', "_", label).strip(" .")[:60] or "자료"
+    safe = re.sub(r'[<>:"/\\|?*]', "_", strip_invisible_name(label)).strip(" .")[:60] or "자료"
     return f"DropMyInfo_{safe}_{now_s}.zip"
 
 

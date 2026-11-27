@@ -11,6 +11,8 @@ from dataclasses import dataclass
 from enum import StrEnum
 from urllib.parse import quote
 
+from dropmyinfo.domain.filenames import last_segment, strip_invisible_name
+
 
 class ViewerKind(StrEnum):
     PDF = "pdf"
@@ -71,7 +73,7 @@ def original_delivery(ext: str, filename: str, download: bool) -> OriginalDelive
     """원본 응답 형식. 한글 파일명은 RFC 5987(filename*)로 넘긴다."""
     media = _INLINE_TYPES.get(ext.upper())
     inline = media is not None and not download
-    name = filename.replace("\\", "/").rsplit("/", 1)[-1] or "download"
+    name = last_segment(strip_invisible_name(filename)) or "download"
     disposition = (
         f'{"inline" if inline else "attachment"}; filename="{_ascii_fallback(name)}"; '
         f"filename*=UTF-8''{quote(name, safe='')}"

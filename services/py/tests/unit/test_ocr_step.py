@@ -103,6 +103,22 @@ def test_pdf_ocr_only_pages_without_text(tmp_path: Path) -> None:
     assert location_label(saved.blocks[0].location) == "PDF 1쪽"
 
 
+def test_pdf_ocr_stops_at_page_cap_with_warning(tmp_path: Path) -> None:
+    pdf = tmp_path / "scan.pdf"
+    c = canvas.Canvas(str(pdf))
+    for _ in range(5):
+        c.showPage()
+    c.save()
+    job, blobs = setup(
+        tmp_path, pdf.read_bytes(), "PDF", NormalizedDocument((), needs_ocr_pages=(1, 2, 3, 4, 5))
+    )
+    ocr = FakeOcr()
+    res = OcrStep(ocr, blobs, tmp_path / "normalized", max_pages=2)(StepContext(job, "ocr", {}))  # type: ignore[arg-type]
+    assert len(ocr.calls) == 2
+    assert res.outcome is Outcome.PARTIAL
+    assert any("앞 2쪽만" in w for w in res.warnings)
+
+
 def test_skip_when_not_needed_and_retry_methods(tmp_path: Path) -> None:
     job, blobs = setup(tmp_path, b"text", "TXT", NormalizedDocument(()))
     assert (

@@ -16,7 +16,7 @@ EXPECTED = {
     "installation", "sources", "blobs", "items", "item_versions", "item_sources", "content_blocks", "chunks",
     "chunk_embeddings", "item_search_fields", "analyses", "tags", "item_tags", "user_annotations", "revisions",
     "relations", "jobs", "job_step_outputs", "uploads", "answers", "assistant_plans", "assistant_runs",
-    "assistant_run_items", "ai_transmissions", "settings", "events", "usage_events",
+    "assistant_run_items", "ai_transmissions", "settings", "events", "usage_events", "graph_entities",
 }  # fmt: skip
 
 

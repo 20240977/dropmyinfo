@@ -152,10 +152,13 @@ class OcrStep:
 
     version = "ocr:tesseract-best@1"
 
-    def __init__(self, client: OcrClient, blobs: BlobStore, normalized_dir: Path) -> None:
+    def __init__(
+        self, client: OcrClient, blobs: BlobStore, normalized_dir: Path, max_pages: int = 500
+    ) -> None:
         self._client = client
         self._blobs = blobs
         self._normalized = normalized_dir
+        self._max_pages = max_pages  # 한 문서에서 글자 인식할 최대 쪽 수(자원 고갈 방지, Phase 43)
 
     def __call__(self, ctx: StepContext) -> StepResult:
         job = ctx.job
@@ -171,6 +174,11 @@ class OcrStep:
         path = self._blobs.path_of(job.blob_sha256)
         blocks: list[Block] = []
         confs: list[float] = []
+        pages = list(doc.needs_ocr_pages)
+        capped: tuple[str, ...] = ()
+        if len(pages) > self._max_pages:
+            capped = (f"글자가 없는 {len(pages)}쪽 중 앞 {self._max_pages}쪽만 글자 인식했습니다.",)
+            pages = pages[: self._max_pages]
         try:
             if doc.metadata.get("image"):
                 res = self._client.ocr(path.read_bytes(), enhance=enhance, psm=psm)
@@ -185,7 +193,7 @@ class OcrStep:
                         )
                     )
             else:
-                for page in doc.needs_ocr_pages:
+                for page in pages:
                     png = render_pdf_png(path, page, ctx.options.get("password"))
                     res = self._client.ocr(png, enhance=enhance, psm=psm)
                     if res.get("regions"):
@@ -204,9 +212,9 @@ class OcrStep:
                 "OCR_FAILED", "이미지 글자를 읽는 서비스에 연결하지 못했습니다.", retryable=True
             ) from exc
         mean = round(sum(confs) / len(confs), 1) if confs else 0.0
-        warnings: tuple[str, ...] = ()
+        warnings: tuple[str, ...] = capped
         if blocks and mean < LOW_CONFIDENCE:
-            warnings = ("글자 인식 신뢰도가 낮습니다. 밝기·대비 보정 후 다시 시도할 수 있습니다.",)
+            warnings += ("글자 인식 신뢰도가 낮습니다. 밝기·대비 보정 후 다시 시도할 수 있습니다.",)
         out = ocr_path(self._normalized, job.version_id)
         save_doc(
             out, NormalizedDocument(blocks=tuple(blocks), metadata={"mean_conf": mean}, warnings=warnings)

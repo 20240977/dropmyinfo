@@ -1,9 +1,11 @@
 # DropMyInfo api·worker 공용 이미지
-FROM python:3.12.8-slim-bookworm AS base
+FROM python:3.12.15-slim-bookworm AS base
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 UV_COMPILE_BYTECODE=1 UV_LINK_MODE=copy
 # libmagic: 파일 형식 판별. postgresql-client-16: 백업(pg_dump)·복원 검증(pg_restore). 서버(16)와 같은 판이어야 해서
 # 데비안 기본(15) 대신 PostgreSQL 공식 apt 저장소(PGDG)에서 받는다.
+# 기반 이미지 이후 나온 보안 수정도 받는다(apt-get upgrade, Phase 43)
 RUN apt-get update \
+ && apt-get upgrade -y --no-install-recommends \
  && apt-get install -y --no-install-recommends libmagic1 ca-certificates curl \
  && install -d /usr/share/postgresql-common/pgdg \
  && curl -fsSL -o /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc https://www.postgresql.org/media/keys/ACCC4CF8.asc \

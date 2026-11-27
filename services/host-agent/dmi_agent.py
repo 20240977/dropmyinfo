@@ -131,7 +131,9 @@ OPEN_ALLOWED = frozenset(
 import re  # noqa: E402
 
 _SHA = re.compile(r"^[0-9a-f]{64}$")
-_FORBIDDEN = re.compile(r'[<>:"/\\|?*\x00-\x1f]')
+_FORBIDDEN = re.compile(r'[<>:"/\\|?*]')
+# 제어·방향 제어(U+202E 등)·폭 없는 글자: 이름 위장 방지 (api의 domain/filenames.py와 같은 규칙)
+_INVISIBLE = re.compile("[\x00-\x1f\x7f-\x9f\u061c\u200b-\u200f\u202a-\u202e\u2060-\u2064\u2066-\u2069\ufeff]")
 OPEN_DIR_NAME = "DropMyInfo-open"
 
 
@@ -152,7 +154,7 @@ def _sha_file(path: Path) -> str:
 
 
 def safe_open_name(name: str, ext: str) -> str:
-    base = _FORBIDDEN.sub("_", name.replace("\\", "/").rsplit("/", 1)[-1]).strip(" .") or "원본"
+    base = _FORBIDDEN.sub("_", _INVISIBLE.sub("", name).replace("\\", "/").rsplit("/", 1)[-1]).strip(" .") or "원본"
     stem = base.rsplit(".", 1)[0] if "." in base else base
     return f"{stem[:120]}.{ext}"
 

@@ -19,6 +19,7 @@ from dropmyinfo.application.ports.ingest import (
     NewItem,
     UploadRecord,
 )
+from dropmyinfo.domain.filenames import last_segment, strip_invisible_name
 from dropmyinfo.domain.item import cluster_for, ext_of, kind_for_ext, title_from_filename
 
 DEFAULT_PART_SIZE = 8 * 1024 * 1024
@@ -45,9 +46,9 @@ class ManifestEntry:
 
 
 def safe_filename(name: str) -> str:
-    """경로 구분자·제어 문자를 제거한 표시용 파일명."""
-    base = name.replace("\\", "/").rsplit("/", 1)[-1]
-    cleaned = "".join(ch for ch in base if ch >= " " and ch not in '<>:"|?*').strip(" .")
+    """경로 구분자·제어 문자·방향 제어·폭 없는 글자를 제거한 표시용 파일명."""
+    base = last_segment(strip_invisible_name(name))
+    cleaned = "".join(ch for ch in base if ch not in '<>:"|?*').strip(" .")
     return cleaned[:255] or "이름 없는 파일"
 
 
@@ -55,7 +56,7 @@ def safe_relative_path(path: str | None) -> str | None:
     if not path:
         return None
     parts = [p for p in path.replace("\\", "/").split("/") if p not in ("", ".", "..")]
-    cleaned = ["".join(ch for ch in p if ch >= " ") for p in parts]
+    cleaned = [c for c in (strip_invisible_name(p) for p in parts) if c not in ("", ".", "..")]
     return "/".join(cleaned)[:1024] or None
 
 

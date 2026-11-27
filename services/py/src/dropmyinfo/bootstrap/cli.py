@@ -20,6 +20,11 @@ def main(argv: list[str] | None = None) -> int:
     sub.add_parser("rebuild-relations", help="모든 자료의 주제·개체·비슷한 자료 관계를 다시 만든다")
     rs = sub.add_parser("restore-db", help="빈 DB에 백업을 복원한다(start.ps1 -Restore가 부른다)")
     rs.add_argument("name", help="backups 폴더 안 백업 이름")
+    la = sub.add_parser(
+        "audit-logs", help="로그에 원문·토큰·인증 URL이 남았는지 검사한다(위반이 있으면 종료 코드 1)"
+    )
+    la.add_argument("--sentinel", action="append", default=[], help="로그에 나오면 안 되는 시험 문자열")
+    la.add_argument("--stdin", action="store_true", help="표준 입력(docker logs 등)도 검사한다")
     args = parser.parse_args(argv)
 
     if args.command == "version":
@@ -137,7 +142,42 @@ def main(argv: list[str] | None = None) -> int:
 
         print(asyncio.run(rebuild_all()))
         return 0
+    if args.command == "audit-logs":
+        return _audit_logs(args.sentinel, args.stdin)
     return 2
+
+
+def _audit_logs(sentinels: list[str], use_stdin: bool) -> int:
+    import json
+
+    from dropmyinfo.bootstrap.settings import get_settings
+    from dropmyinfo.domain.log_audit import audit_lines
+
+    settings = get_settings()
+    secrets = []
+    for name in ("agent-token", "db-password", "app-secret.key"):
+        f = settings.data_dir / "config" / name
+        if f.is_file():
+            secrets.append(f.read_text(encoding="utf-8", errors="replace").strip())
+    findings = []
+    files = sorted((settings.data_dir / "logs").glob("*.log*"))
+    lines = 0
+    for f in files:
+        with f.open(encoding="utf-8", errors="replace") as fh:
+            body = fh.read().splitlines()
+        lines += len(body)
+        findings += audit_lines(f.name, body, secrets, sentinels)
+    if use_stdin:
+        body = sys.stdin.read().splitlines()
+        lines += len(body)
+        findings += audit_lines("stdin", body, secrets, sentinels)
+    out = [{"source": x.source, "line": x.line_no, "rule": x.rule} for x in findings]
+    print(
+        json.dumps(
+            {"files": [f.name for f in files], "lines": lines, "findings": out[:200]}, ensure_ascii=False
+        )
+    )
+    return 1 if out else 0
 
 
 if __name__ == "__main__":

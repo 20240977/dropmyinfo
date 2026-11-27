@@ -14,25 +14,34 @@ from pathlib import Path
 from typing import Any
 
 import structlog
+from structlog.tracebacks import ExceptionDictTransformer
 
-SENSITIVE_KEYS = frozenset(
-    {
-        "text", "body", "content", "query", "q", "question", "note", "notes", "password", "token",
-        "access_token", "refresh_token", "id_token", "authorization", "cookie", "secret", "auth_url",
-        "authorize_url", "snippet", "answer", "error_log",
-    }
-)  # fmt: skip
+from dropmyinfo.domain.log_audit import SENSITIVE_KEYS
+
 _BEARER = re.compile(r"(?i)bearer\s+[a-z0-9._\-]+")
 _URL_SECRET = re.compile(r"(?i)([?&](code|state|token|access_token|id_token)=)[^&\s]+")
 
 
+def _clean(value: Any) -> Any:
+    if isinstance(value, str):
+        return _URL_SECRET.sub(r"[제거됨]", _BEARER.sub("Bearer [제거됨]", value))
+    if isinstance(value, dict):
+        return {
+            k: "[제거됨]" if isinstance(k, str) and k.lower() in SENSITIVE_KEYS else _clean(v)
+            for k, v in value.items()
+        }
+    if isinstance(value, (list, tuple)):
+        return [_clean(v) for v in value]
+    return value
+
+
 def redact(_: Any, __: str, event_dict: MutableMapping[str, Any]) -> MutableMapping[str, Any]:
+    """민감 키는 값을 지우고, 나머지 값(중첩 포함)에서 Bearer 토큰·URL 비밀값을 지운다."""
     for key in list(event_dict.keys()):
         if key.lower() in SENSITIVE_KEYS:
             event_dict[key] = "[제거됨]"
-        elif isinstance(event_dict[key], str):
-            value = _BEARER.sub("Bearer [제거됨]", event_dict[key])
-            event_dict[key] = _URL_SECRET.sub(r"\1[제거됨]", value)
+        else:
+            event_dict[key] = _clean(event_dict[key])
     return event_dict
 
 
@@ -50,7 +59,8 @@ def configure_logging(service: str, level: str = "info", log_dir: Path | None = 
             structlog.contextvars.merge_contextvars,
             structlog.processors.add_log_level,
             structlog.processors.TimeStamper(fmt="iso", utc=True, key="ts"),
-            structlog.processors.dict_tracebacks,
+            # 예외 기록에 지역 변수를 넣지 않는다(원문·비밀번호가 지역 변수에 있을 수 있다)
+            structlog.processors.ExceptionRenderer(ExceptionDictTransformer(show_locals=False)),
             redact,
             structlog.processors.JSONRenderer(ensure_ascii=False),
         ],
@@ -61,3 +71,6 @@ def configure_logging(service: str, level: str = "info", log_dir: Path | None = 
     structlog.contextvars.bind_contextvars(service=service)
     # uvicorn 접근 로그에는 쿼리 문자열(검색어)이 들어가므로 끈다
     logging.getLogger("uvicorn.access").disabled = True
+    # httpx·httpcore는 INFO로 요청 URL 전체를 남긴다(사용자가 저장한 URL의 쿼리에 토큰이 있을 수 있다)
+    for name in ("httpx", "httpcore"):
+        logging.getLogger(name).setLevel(logging.WARNING)

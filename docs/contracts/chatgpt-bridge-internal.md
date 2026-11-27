@@ -76,7 +76,7 @@
 브리지 내부 API는 `backend` 망에만 있어 호스트에서 바로 부를 수 없다. 임시 컨테이너를 그 망에 붙여 실행한다.
 
 ```bash
-docker run -d --name dmi-contract python:3.12.8-slim-bookworm sleep 3600
+docker run -d --name dmi-contract python:3.12.15-slim-bookworm sleep 3600
 docker exec dmi-contract pip install -q httpx==0.28.1 pytest==8.3.4   # 기본 망에서 설치
 docker network connect dropmyinfo_backend dmi-contract
 docker cp services/py/tests/contract/test_bridge_contract.py dmi-contract:/t.py

@@ -1,6 +1,7 @@
 # DropMyInfo OCR 서비스: Tesseract(한국어+영어, tessdata_best) HTTP 래퍼. 내부 네트워크에서만 동작한다.
-FROM python:3.12.8-slim-bookworm
+FROM python:3.12.15-slim-bookworm
 RUN apt-get update \
+ && apt-get upgrade -y --no-install-recommends \
  && apt-get install -y --no-install-recommends tesseract-ocr curl ca-certificates \
  && rm -rf /var/lib/apt/lists/*
 
@@ -15,7 +16,10 @@ RUN mkdir -p /opt/tessdata \
 RUN cp -r /usr/share/tesseract-ocr/5/tessdata/configs /usr/share/tesseract-ocr/5/tessdata/tessconfigs /opt/tessdata/ \
  && if [ -f /usr/share/tesseract-ocr/5/tessdata/osd.traineddata ]; then cp /usr/share/tesseract-ocr/5/tessdata/osd.traineddata /opt/tessdata/; fi
 
-RUN pip install --no-cache-dir fastapi==0.115.6 uvicorn==0.32.1 pillow==11.0.0
+# 외부 이미지를 직접 디코딩하므로 Pillow 보안 수정판을 쓴다(Phase 43). pip·setuptools·wheel도 올린다
+RUN pip install --no-cache-dir --upgrade pip setuptools==84.2.1 wheel==0.48.0 \
+ && pip install --no-cache-dir fastapi==0.162.5 uvicorn==0.54.0 pillow==13.0.0 \
+ && pip uninstall -y pip
 WORKDIR /app
 COPY app.py .
 RUN useradd --create-home --uid 10002 ocr

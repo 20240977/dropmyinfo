@@ -14,6 +14,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Literal
 
+from dropmyinfo.domain.filenames import strip_invisible_name
 from dropmyinfo.domain.search_text import compact
 
 Intent = Literal["organize_copy", "summarize", "status", "analyze_error", "unsupported", "search"]
@@ -109,7 +110,7 @@ def classify(text: str) -> Interpretation:
 
 def output_folder_name(topic: str, now: datetime) -> str:
     """DropMyInfo_{주제}_{YYYYMMDD}: 금지 문자 제거, 주제 42자 제한 (프로토타입과 같음)."""
-    safe = re.sub(r"[<>:\"/\\|?*\x00-\x1f]", " ", topic)
+    safe = re.sub(r"[<>:\"/\\|?*]", " ", strip_invisible_name(topic))
     safe = re.sub(r"\s+", "_", safe.strip())[:42] or "관련_자료"
     return f"DropMyInfo_{safe}_{now.strftime('%Y%m%d')}"
 

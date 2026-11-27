@@ -7,7 +7,7 @@ from collections.abc import Iterator
 
 import pytest
 
-PG_IMAGE = "pgvector/pgvector:0.8.0-pg16"
+PG_IMAGE = "pgvector/pgvector:0.8.6-pg16"
 
 
 @pytest.fixture(scope="session")

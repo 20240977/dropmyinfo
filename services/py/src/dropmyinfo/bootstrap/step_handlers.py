@@ -52,6 +52,7 @@ def build_handlers(settings: Settings, engine: Engine) -> Mapping[str, StepHandl
             OcrClient(os.environ.get("DMI_OCR_URL", "http://ocr:8100"), timeout_s=settings.ocr_timeout_s),
             blobs,
             normalized,
+            max_pages=int(os.environ.get("DMI_OCR_MAX_PAGES", "500")),
         ),
         "normalize": NormalizeStep(PgContentRepository(engine), normalized, utc_now),
         "index_text": IndexTextStep(PgContentRepository(engine), PgSearchIndex(engine), utc_now),

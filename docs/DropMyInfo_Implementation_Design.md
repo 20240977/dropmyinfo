@@ -530,6 +530,7 @@ ID는 정렬 가능한 UUIDv7을 쓴다.
 | `DMI_SCAN_MAX_FILES` | 5000 | 폴더 1회 스캔 한도 |
 | `DMI_PDF_MAX_PAGES` | 2000 | 초과 시 앞부분만 처리하고 `PARTIAL_READY` |
 | `DMI_OCR_TIMEOUT_S` | 300 | 파일당 OCR 시간 |
+| `DMI_OCR_MAX_PAGES` | 500 | 한 문서에서 글자 인식할 최대 쪽 수. 넘으면 앞부분만 하고 `PARTIAL_READY` (Phase 43) |
 | `DMI_WORKER_CONCURRENCY` | 2 | CPU 노트북 기준 |
 | `DMI_EMBED_BATCH` | 32 | 임베딩 배치 크기 |
 | `DMI_AI_AUTO_ANALYZE` | false | DB 설정이 우선, 최초값 OFF |
@@ -1345,13 +1346,44 @@ item_score  = max(chunk_score) + 0.3 × second_best(chunk_score)
 | 전송 확인·감사 (NFR-SEC-004/005) | DLG-EXTERNAL-001, `ai_transmissions` |
 | 실제 형식 검사 (NFR-SEC-006) | libmagic, 확장자 불일치 시 MIME 우선 |
 | HTML 미리보기 (NFR-SEC-008) | `nh3`로 정화, 상세 뷰어는 `sandbox` iframe(스크립트 불가), 원본 HTML은 `attachment`로만 제공 |
-| 민감정보 로그 금지 (NFR-SEC-009) | `structlog` 처리기에서 `text`, `body`, `query`, `token`, `authorization` 키 제거 |
+| 민감정보 로그 금지 (NFR-SEC-009) | `structlog` 처리기에서 민감 키(`text`, `body`, `query`, `question`, `token`, `authorization` 등, `domain/log_audit.py`) 값을 중첩 값까지 지우고 Bearer 토큰·URL `code`/`state`를 가린다. 예외 기록에 지역 변수를 넣지 않는다(`show_locals=False`). httpx·httpcore 요청 로그(URL 전체)는 WARNING 이상만. 검사기 `dropmyinfo audit-logs`(17.1) |
 | 인젝션 (NFR-SEC-011~013) | 12.3 프롬프트 구조, 도구 미제공, 스키마·인용 검증 |
 | 요청 위조 | Host·Origin 검사, CSRF 헤더, `SameSite=Strict` 쿠키 |
-| 응답 헤더 | `Content-Security-Policy: default-src 'self'; img-src 'self' blob: data:; frame-src 'self'; connect-src 'self'`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer` |
-| 파일명 처리 | 경로 구분자·제어 문자 제거, Windows 예약 이름(`CON`, `NUL` 등) 회피(정리 복사 출력명) |
+| 응답 헤더 | `apps/web/security-headers.conf` 한 파일을 server와 모든 location에서 include(nginx는 location에 add_header가 있으면 바깥 헤더를 물려받지 않음). CSP `default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; img-src 'self' blob: data:; style-src 'self' 'unsafe-inline'; frame-src 'self' blob:; connect-src 'self'; worker-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'self'`, `nosniff`, `Referrer-Policy: no-referrer`, `X-Frame-Options: SAMEORIGIN`, COOP·CORP `same-origin`, `Permissions-Policy`(카메라·마이크·위치 등 끔). 원본 응답은 api가 `CSP: … sandbox`를 더 붙인다 |
+| 파일명 처리 | `domain/filenames.py` 공통 규칙: NFC, 제어 문자(C0·DEL·C1)·방향 제어(U+202E 등)·폭 없는 글자 제거, 경로는 마지막 부분만, 상대 경로의 `..` 제거, Windows 금지 문자 `_`, 예약 이름(`CON`, `NUL`, `COM1`, `con.txt` 등) 앞에 `_`. 업로드 표시명·원본 응답 `Content-Disposition`·내보내기 ZIP·정리 폴더 이름·내보내기 파일명·에이전트 임시 사본이 모두 같은 규칙을 쓴다 |
 | 정리 복사 경로 | 출력은 사용자가 고른 핸들 안에서만 `getDirectoryHandle`/`getFileHandle`로 생성. 이름에 `/`, `\`, `..` 포함 불가 |
-| 의존성 | `pip-audit`, `npm audit`, Trivy 이미지 검사, Critical/High 0개 |
+| 의존성 | CI `security` 작업: `pip-audit`, `npm audit --audit-level=high`, gitleaks(전체 이력), Trivy fs(의존성·비밀정보·Dockerfile 설정)와 모든 이미지 검사(`--ignore-unfixed`). Critical/High 0개(예외는 17.2) |
+
+
+### 17.1 보안 강화 결과 (Phase 43, NFR-SEC-006~009·013, FR-OPS-006, NFR-TST-004)
+
+- 실행 사용자: 모든 컨테이너가 root가 아닌 사용자로 돈다. web은 nginx(uid 101, pid는 `/tmp`), DB는 시작 스크립트가 권한을 낮춘 뒤 postgres(uid 999)로 돈다.
+- 이미지: 기반 이미지를 보안 수정판으로 올리고 빌드할 때 `apt-get upgrade`·`apk upgrade`를 한다. 실행 이미지에는 pip·npm·빌드 도구를 넣지 않는다. 브리지는 `packages/local`의 실행 의존성만 넣고 undici는 7.30.1로 바꾼다. DB(`deploy/postgres`)는 pgvector 0.8.6 위에서 gosu를 util-linux `setpriv` 셸 스크립트로 바꾼다. Tika(`deploy/tika`)는 쓰지 않는 pebble을 지운다. 둘 다 옛 바이너리가 아래 레이어에 남지 않게 `FROM scratch` + `COPY --from`으로 한 레이어로 합치고 이미지 설정을 다시 적는다. pgvector 확장 정의는 마이그레이션 0006(`ALTER EXTENSION vector UPDATE`)으로 따라간다.
+- 임베딩 라이브러리(torch 2.14.1·transformers 5.22.2·sentence-transformers 6.3.0)를 올린 뒤 같은 문장의 벡터를 비교했다. 코사인 1.0, 최대 차이 1e-6이라 다시 색인하지 않는다.
+- 자원 고갈 방지: PDF에서 그려진 것이 없는 빈 쪽은 OCR하지 않는다(`blank_pages` 기록). 한 문서의 OCR은 `DMI_OCR_MAX_PAGES`(기본 500)쪽까지만 하고, 넘으면 PARTIAL로 끝내며 안내한다. 빈 쪽 2,500쪽 PDF가 OCR을 수십 분 붙잡던 문제를 고쳤다.
+- 악성 파일 코퍼스(`tests/e2e/malicious.spec.ts`):
+  - 실행 파일 위장 PDF·압축 폭탄(64MB→수십 KB)·압축 안 경로 탈출은 격리(QUARANTINED)한다.
+  - HTML·PNG로 위장한 HTML 원본은 `attachment`/`nosniff`/`sandbox`로 준다.
+  - 빈 쪽 2,500쪽 PDF는 정상으로 끝난다.
+  - 방향 제어 문자·`../`·드라이브 경로가 섞인 이름은 API로 직접 올려도 정리된다.
+  - 브라우저 파일 선택은 방향 제어 문자 이름을 아예 넘기지 않는다.
+- 로그 감사(`dropmyinfo audit-logs [--stdin] [--sentinel 문자열]`, `tests/e2e/log-audit.spec.ts`):
+  - 파일 로그와 모든 컨테이너 표준 출력에서 다음을 찾는다.
+    - 민감 키에 값이 남은 JSON 줄
+    - Bearer·JWT·`sk-` 키
+    - URL의 `code`·`state`·토큰
+    - CSRF 헤더 값
+    - 설치 비밀값(에이전트 토큰·DB 비밀번호·앱 비밀키)
+    - 시험 표지 문자열(본문·검색어·질문·비서 명령)
+  - 위반이 있으면 종료 코드 1이다. 위반 내용은 다시 출력하지 않고 위치와 규칙만 출력한다.
+  - Phase 43 시점 로그 20,920줄에서 위반 0건이었다.
+
+### 17.2 보안 스캔 예외 (2026-11-27)
+
+| 대상 | 내용 | 이유·완화 | 다시 볼 때 |
+|---|---|---|---|
+| `apache/tika:3.3.3.0` 서버 jar | cxf-core 4.0.11(CRITICAL 1·HIGH 1), jetty 11.0.26(HIGH 2) | 고친 판은 2026-11-24에 나온 3.4.0.0뿐이라 아직 검증 기간(2주)이 지나지 않았다. Tika는 `backend` 내부망에만 있고 호스트 포트·외부 통신이 없으며 api·worker만 부른다 | 2026-12-08 이후 3.4.0.x로 올리고 추출 회귀 시험 |
+| web `npm audit` | react-router 6.x Moderate 2건(open redirect·SSR) | High 이상이 아니다. 고치려면 7.x 대개편이 필요하다. SSR을 쓰지 않고 외부 URL로 이동하는 링크를 만들지 않는다 | 라우터 개편 때 |
 
 ---
 
