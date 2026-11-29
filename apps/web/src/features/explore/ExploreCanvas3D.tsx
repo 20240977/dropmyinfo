@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react'
 import * as THREE from 'three'
 import type { Graph } from './api'
+import { createSpace } from './spaceBackdrop'
 
 // SCR-VIZ-001 3D 지식 공간 (프로토타입 initGraph, 구현설계서 14.2, FR-VIZ-001~005·008·011·013, NFR-PERF-005·006)
 // - 군집 중심은 원 위 균등 배치, 노드는 황금각(2.399rad) 나선 배치. 군집마다 첫 노드가 대표(큰 구).
@@ -108,11 +109,13 @@ export function ExploreCanvas3D({
     }
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5))
     const scene = new THREE.Scene()
-    scene.fog = new THREE.FogExp2(0xe4e5df, 0.012) // 밝은 무대(잉크·종이 테마)
+    scene.fog = new THREE.FogExp2(0x060812, 0.009) // 우주: 먼 노드는 어둠 속으로
     const camera = new THREE.PerspectiveCamera(50, 1, 0.1, 500)
     camera.position.set(0, 2, 58)
     const group = new THREE.Group()
     scene.add(group)
+    // 우주 배경(별·은하수·성운)과 군집 후광 (spaceBackdrop.ts)
+    const space = createSpace(scene, window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false)
 
     const layouts = layoutGraph(graph)
     const disposables: Array<{ dispose: () => void }> = []
@@ -137,6 +140,9 @@ export function ExploreCanvas3D({
         mesh.position.set(main.x, main.y, main.z)
         mesh.userData = { cluster: lay.key, id: main.id }
         group.add(mesh)
+        const halo = space.glow(color, 11)
+        halo.position.copy(mesh.position)
+        group.add(halo)
         pickables.push(mesh)
         mainNodes[lay.key] = mesh
         positions.set(main.id, mesh.position.clone())
@@ -157,7 +163,7 @@ export function ExploreCanvas3D({
 
     // 선택 표시: 흰 테두리 구
     const ringGeo = new THREE.SphereGeometry(1, 16, 12)
-    const ringMat = new THREE.MeshBasicMaterial({ color: 0x1a1614, wireframe: true, transparent: true, opacity: 0.8 })
+    const ringMat = new THREE.MeshBasicMaterial({ color: 0xffffff, wireframe: true, transparent: true, opacity: 0.85 })
     disposables.push(ringGeo, ringMat)
     const ring = new THREE.Mesh(ringGeo, ringMat)
     ring.visible = false
@@ -173,7 +179,7 @@ export function ExploreCanvas3D({
     if (linkPts.length) {
       const lg = new THREE.BufferGeometry()
       lg.setAttribute('position', new THREE.Float32BufferAttribute(linkPts, 3))
-      const lm = new THREE.LineBasicMaterial({ color: 0x1a1614, transparent: true, opacity: 0.22 })
+      const lm = new THREE.LineBasicMaterial({ color: 0xbcc9ff, transparent: true, opacity: 0.18 })
       disposables.push(lg, lm)
       group.add(new THREE.LineSegments(lg, lm))
     }
@@ -309,6 +315,7 @@ export function ExploreCanvas3D({
         const isMain = Object.values(mainNodes).some((m) => m.position.equals(sel))
         ring.scale.setScalar(isMain ? 2.1 : 0.9)
       }
+      space.update(performance.now())
       renderer.render(scene, camera)
       updateLabels()
     }
@@ -325,6 +332,7 @@ export function ExploreCanvas3D({
         if (o instanceof THREE.InstancedMesh) o.dispose()
       })
       disposables.forEach((d) => d.dispose())
+      space.dispose()
       renderer.dispose()
       canvas.remove()
     }

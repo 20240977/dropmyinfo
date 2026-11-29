@@ -476,3 +476,20 @@ select {
 .connection span {
   color: var(--muted);
 }
+
+/* ---- 3D 탐험: 은하수가 흐르는 우주(별·띠·성운은 spaceBackdrop.ts가 그린다) ---- */
+.three-stage {
+  background:
+    radial-gradient(ellipse 70% 40% at 60% 35%, rgba(88, 70, 180, 0.28), transparent 70%),
+    radial-gradient(ellipse 50% 35% at 25% 70%, rgba(30, 110, 200, 0.2), transparent 70%), radial-gradient(circle at 50% 50%, #0d1024, #04050c 75%);
+}
+.three-stage .cluster-topic-label {
+  background: rgba(250, 251, 249, 0.92);
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.45);
+}
+.three-stage .cluster-topic-label::after {
+  background: linear-gradient(rgba(255, 255, 255, 0.8), rgba(255, 255, 255, 0.05));
+}
+.three-stage .cluster-topic-label .label-swatch {
+  border-color: rgba(255, 255, 255, 0.9);
+}
