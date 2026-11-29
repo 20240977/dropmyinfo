@@ -1,0 +1,2 @@
+# 시험용 가짜 JWT(로그 감사 시험, 서명 부분은 'signature-value'를 인코딩한 값). 실제 비밀 아님
+ec09c5ad0a58010a9cae3b740295af0b56830c01:services/py/tests/unit/test_log_audit.py:jwt:15
