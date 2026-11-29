@@ -2,6 +2,7 @@ import { useEffect, useRef } from 'react'
 import * as THREE from 'three'
 import type { Graph } from './api'
 import { createSpace } from './spaceBackdrop'
+import { atmosphereMaterial, gasPlanetTexture, sparkleTexture, starMaterial } from './celestial'
 
 // SCR-VIZ-001 3D 지식 공간 (프로토타입 initGraph, 구현설계서 14.2, FR-VIZ-001~005·008·011·013, NFR-PERF-005·006)
 // - 군집 중심은 원 위 균등 배치, 노드는 황금각(2.399rad) 나선 배치. 군집마다 첫 노드가 대표(큰 구).
@@ -109,19 +110,33 @@ export function ExploreCanvas3D({
     }
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5))
     const scene = new THREE.Scene()
-    scene.fog = new THREE.FogExp2(0x060812, 0.009) // 우주: 먼 노드는 어둠 속으로
+    scene.fog = new THREE.FogExp2(0x0b1022, 0.008) // 우주: 먼 노드는 남색 어둠 속으로
     const camera = new THREE.PerspectiveCamera(50, 1, 0.1, 500)
     camera.position.set(0, 2, 58)
     const group = new THREE.Group()
     scene.add(group)
-    // 우주 배경(별·은하수·성운)과 군집 후광 (spaceBackdrop.ts)
-    const space = createSpace(scene, window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false)
+    // 우주 배경(성운 하늘·별)과 군집 후광 (spaceBackdrop.ts)
+    const space = createSpace(scene, renderer, window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false)
 
     const layouts = layoutGraph(graph)
     const disposables: Array<{ dispose: () => void }> = []
-    const smallGeo = new THREE.SphereGeometry(0.48, 12, 9)
-    const mainGeo = new THREE.SphereGeometry(1.6, 18, 12)
-    disposables.push(smallGeo, mainGeo)
+    // 천체(celestial.ts): 군집 중심은 항성, 자료는 줄무늬 가스 행성. 빛은 오른쪽 앞에서 와 왼쪽이 밤이 된다
+    const smallGeo = new THREE.SphereGeometry(0.48, 20, 14)
+    const mainGeo = new THREE.SphereGeometry(1.6, 32, 20)
+    const ringGeo2 = new THREE.RingGeometry(0.66, 1.0, 40)
+    const sparkTex = sparkleTexture()
+    disposables.push(smallGeo, mainGeo, ringGeo2, sparkTex)
+    scene.add(new THREE.HemisphereLight(0x9aa8d8, 0x1a1428, 0.45))
+    const sun = new THREE.DirectionalLight(0xfff4e8, 3.4)
+    sun.position.set(0.85, 0.35, 0.65)
+    scene.add(sun)
+    const stars: Array<{ mat: THREE.ShaderMaterial; halo: THREE.Sprite; spark: THREE.Sprite; phase: number }> = []
+    const jitter = new THREE.Color()
+    const VARIANTS = 3
+    const q = new THREE.Quaternion()
+    const e3 = new THREE.Euler()
+    const sc = new THREE.Vector3()
+    const pv = new THREE.Vector3()
     const pickables: THREE.Object3D[] = []
     const mainNodes: Record<string, THREE.Object3D> = {}
     const instanceIds: Record<string, string[]> = {}
@@ -130,9 +145,17 @@ export function ExploreCanvas3D({
 
     layouts.forEach((lay, ci) => {
       const color = new THREE.Color(graph.clusters[ci].color)
-      const mainMat = new THREE.MeshBasicMaterial({ color })
-      const smallMat = new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.76 })
-      disposables.push(mainMat, smallMat)
+      const mainMat = starMaterial(color)
+      // 같은 군집 안에서도 색 조합 3가지로 나눠 그린다(군집 색은 유지)
+      const planetMats = Array.from({ length: VARIANTS }, (_, v) => {
+        const tex = gasPlanetTexture(color, v, 7 + ci * 31 + v * 101)
+        const m = new THREE.MeshStandardMaterial({ map: tex, roughness: 0.9, metalness: 0, emissive: color, emissiveIntensity: 0.05 })
+        disposables.push(tex, m)
+        return m
+      })
+      const atmoMat = atmosphereMaterial(color, 0.85)
+      const ringMat2 = new THREE.MeshBasicMaterial({ color: color.clone().lerp(new THREE.Color(0xf3e6d6), 0.55), transparent: true, opacity: 0.35, side: THREE.DoubleSide, depthWrite: false })
+      disposables.push(mainMat, atmoMat, ringMat2)
       const small = lay.nodes.filter((n) => !n.main)
       const main = lay.nodes.find((n) => n.main)
       if (main) {
@@ -143,21 +166,55 @@ export function ExploreCanvas3D({
         const halo = space.glow(color, 11)
         halo.position.copy(mesh.position)
         group.add(halo)
+        const sparkMat = new THREE.SpriteMaterial({ map: sparkTex, color: color.clone().lerp(new THREE.Color(0xffffff), 0.6), transparent: true, opacity: 0.85, depthWrite: false, blending: THREE.AdditiveBlending })
+        disposables.push(sparkMat)
+        const spark = new THREE.Sprite(sparkMat)
+        spark.position.copy(mesh.position)
+        spark.scale.setScalar(9)
+        group.add(spark)
+        stars.push({ mat: mainMat, halo, spark, phase: ci * 1.7 })
         pickables.push(mesh)
         mainNodes[lay.key] = mesh
         positions.set(main.id, mesh.position.clone())
       }
       if (small.length) {
-        const inst = new THREE.InstancedMesh(smallGeo, smallMat, small.length)
+        const atmo = new THREE.InstancedMesh(smallGeo, atmoMat, small.length)
+        const ringed: THREE.Matrix4[] = []
+        const r = rngFor(ci)
+        const byVariant: Array<Array<{ id: string; m: THREE.Matrix4 }>> = Array.from({ length: VARIANTS }, () => [])
         small.forEach((n, k) => {
-          m4.makeTranslation(n.x, n.y, n.z)
-          inst.setMatrixAt(k, m4)
+          // 행성마다 크기·자전축을 조금씩 다르게
+          const s = 0.8 + r() * 0.5
+          e3.set((r() - 0.5) * 0.5, r() * Math.PI * 2, (r() - 0.5) * 0.5)
+          q.setFromEuler(e3)
+          pv.set(n.x, n.y, n.z)
+          m4.compose(pv, q, sc.setScalar(s))
+          byVariant[k % VARIANTS].push({ id: n.id, m: m4.clone() })
+          atmo.setMatrixAt(k, m4.clone().multiply(new THREE.Matrix4().makeScale(1.2, 1.2, 1.2)))
+          if (r() < 0.08) {
+            e3.set(Math.PI / 2 + (r() - 0.5) * 0.7, 0, (r() - 0.5) * 0.7)
+            ringed.push(new THREE.Matrix4().compose(pv, q.setFromEuler(e3), sc.setScalar(s)))
+          }
           positions.set(n.id, new THREE.Vector3(n.x, n.y, n.z))
         })
-        inst.userData = { cluster: lay.key }
-        instanceIds[inst.uuid] = small.map((n) => n.id)
-        group.add(inst)
-        pickables.push(inst)
+        group.add(atmo)
+        if (ringed.length) {
+          const rings = new THREE.InstancedMesh(ringGeo2, ringMat2, ringed.length)
+          ringed.forEach((mm, k) => rings.setMatrixAt(k, mm))
+          group.add(rings)
+        }
+        byVariant.forEach((list, v) => {
+          if (!list.length) return
+          const inst = new THREE.InstancedMesh(smallGeo, planetMats[v], list.length)
+          list.forEach((it, k) => {
+            inst.setMatrixAt(k, it.m)
+            inst.setColorAt(k, jitter.setHSL(0, 0, 0.9 + r() * 0.2))
+          })
+          inst.userData = { cluster: lay.key }
+          instanceIds[inst.uuid] = list.map((it) => it.id)
+          group.add(inst)
+          pickables.push(inst)
+        })
       }
     })
 
@@ -315,7 +372,17 @@ export function ExploreCanvas3D({
         const isMain = Object.values(mainNodes).some((m) => m.position.equals(sel))
         ring.scale.setScalar(isMain ? 2.1 : 0.9)
       }
-      space.update(performance.now())
+      const now = performance.now()
+      space.update(now)
+      if (!reduce)
+        for (const st of stars) {
+          // 항성이 천천히 숨 쉬듯 빛난다
+          const b = Math.sin(now * 0.0016 + st.phase)
+          st.mat.uniforms.time.value = now * 0.001
+          st.halo.scale.setScalar(11 + b * 1.4)
+          st.spark.scale.setScalar(9 + b * 1.2)
+          st.spark.material.rotation = now * 0.00008 + st.phase
+        }
       renderer.render(scene, camera)
       updateLabels()
     }
@@ -361,4 +428,13 @@ export function ExploreCanvas3D({
       </div>
     </div>
   )
+}
+
+/** 군집별로 같은 모양이 나오도록 시드를 고정한 난수 */
+function rngFor(seed: number) {
+  let v = (seed * 2654435761 + 12345) >>> 0
+  return () => {
+    v = (v * 1664525 + 1013904223) >>> 0
+    return v / 4294967296
+  }
 }
