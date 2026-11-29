@@ -44,12 +44,12 @@ export function ExploreMap2D({
   const pos = clusterPositions(graph.clusters.length)
   return (
     <svg viewBox={`0 0 ${W} ${H}`} width="100%" height="100%" role="group" aria-label="연결한 실제 파일의 2차원 구조" className="map-2d">
-      <g stroke="#3d4b66" strokeWidth="2" opacity=".7">
+      <g stroke="#1a1614" strokeWidth="1.5" opacity=".22">
         {pos.map((p, i) => (
           <line key={i} x1={CX} y1={CY} x2={p.x} y2={p.y} />
         ))}
       </g>
-      <circle cx={CX} cy={CY} r="65" fill="#6558e8" />
+      <circle cx={CX} cy={CY} r="65" fill="#1a1614" />
       <text x={CX} y={CY - 3} fill="white" textAnchor="middle" fontSize="16" fontWeight="700">
         {graph.root.label}
       </text>
@@ -86,7 +86,7 @@ export function ExploreMap2D({
                     onKeyDown={onActivate(() => onSelectNode(n.id, c.key))}
                   >
                     <line x1={x} y1={y} x2={nx} y2={ny} stroke={c.color} strokeOpacity=".35" />
-                    <circle cx={nx} cy={ny} r={sel ? 9 : 6} fill={c.color} stroke={sel ? 'white' : hl ? '#ffd666' : 'none'} strokeWidth={hl && !sel ? 3 : 2} />
+                    <circle cx={nx} cy={ny} r={sel ? 9 : 6} fill={c.color} stroke={sel ? '#1a1614' : hl ? '#c58a12' : 'none'} strokeWidth={hl && !sel ? 3 : 2} />
                   </g>
                 )
               })}
@@ -100,7 +100,7 @@ export function ExploreMap2D({
               onClick={select}
               onKeyDown={onActivate(select)}
             >
-              <circle cx={x} cy={y} r={r} fill={c.color} opacity=".92" stroke={active ? 'white' : 'none'} strokeWidth="3" />
+              <circle cx={x} cy={y} r={r} fill={c.color} opacity=".92" stroke={active ? '#1a1614' : 'none'} strokeWidth="3" />
               <text x={x} y={y - 3} fill="white" textAnchor="middle" fontSize="15" fontWeight="700">
                 {c.title}
               </text>

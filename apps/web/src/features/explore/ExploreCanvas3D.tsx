@@ -108,7 +108,7 @@ export function ExploreCanvas3D({
     }
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5))
     const scene = new THREE.Scene()
-    scene.fog = new THREE.FogExp2(0x0c1220, 0.012)
+    scene.fog = new THREE.FogExp2(0xe4e5df, 0.012) // 밝은 무대(잉크·종이 테마)
     const camera = new THREE.PerspectiveCamera(50, 1, 0.1, 500)
     camera.position.set(0, 2, 58)
     const group = new THREE.Group()
@@ -157,7 +157,7 @@ export function ExploreCanvas3D({
 
     // 선택 표시: 흰 테두리 구
     const ringGeo = new THREE.SphereGeometry(1, 16, 12)
-    const ringMat = new THREE.MeshBasicMaterial({ color: 0xffffff, wireframe: true, transparent: true, opacity: 0.9 })
+    const ringMat = new THREE.MeshBasicMaterial({ color: 0x1a1614, wireframe: true, transparent: true, opacity: 0.8 })
     disposables.push(ringGeo, ringMat)
     const ring = new THREE.Mesh(ringGeo, ringMat)
     ring.visible = false
@@ -173,7 +173,7 @@ export function ExploreCanvas3D({
     if (linkPts.length) {
       const lg = new THREE.BufferGeometry()
       lg.setAttribute('position', new THREE.Float32BufferAttribute(linkPts, 3))
-      const lm = new THREE.LineBasicMaterial({ color: 0x9fb0ff, transparent: true, opacity: 0.35 })
+      const lm = new THREE.LineBasicMaterial({ color: 0x1a1614, transparent: true, opacity: 0.22 })
       disposables.push(lg, lm)
       group.add(new THREE.LineSegments(lg, lm))
     }
