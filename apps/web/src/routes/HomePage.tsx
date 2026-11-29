@@ -54,7 +54,7 @@ export function HomePage() {
             name="q"
             value={q}
             onChange={(e) => setQ(e.target.value)}
-            placeholder="검색 또는 명령 입력: 네트워크프로그래밍 과제 관련 파일을 폴더로 모아줘"
+            placeholder="검색 또는 명령 입력: 대학교 과제 관련 파일을 폴더로 모아줘"
             aria-label="자료 검색 또는 명령"
           />
           <button className="primary-btn">실행</button>
