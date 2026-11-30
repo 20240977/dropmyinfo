@@ -63,7 +63,7 @@ test('정리 명령으로 고른 폴더에 복사하고 원본은 그대로 둔�
   }
 
   const folder = await runOnce()
-  expect(folder).toMatch(new RegExp(`^DropMyInfo_${tag}_\\d{8}$`))
+  expect(folder).toMatch(new RegExp(`^Orbit_${tag}_\\d{8}$`))
   const listing = async () =>
     page.evaluate(async (f) => {
       const dir = await (await (await navigator.storage.getDirectory()).getDirectoryHandle('e2e-dest')).getDirectoryHandle(f)

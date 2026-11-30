@@ -108,10 +108,10 @@ describe('복사 실행', () => {
 
   it('덮어쓰지 않고 이름을 바꾸며, 사용자 파일은 그대로 둔다', async () => {
     const root = new MemDir('바탕 화면')
-    const out = await root.getDirectoryHandle('DropMyInfo_과제_20261127', { create: true })
+    const out = await root.getDirectoryHandle('Orbit_과제_20261127', { create: true })
     ;(await out.getFileHandle('과제.pdf', { create: true })).data = new Blob(['사용자 파일'])
     const reported: string[] = []
-    const res = await copyTargets({ root, folder: 'DropMyInfo_과제_20261127', runKey: 'k1', targets, fetchOriginal, report: async (r) => void reported.push(r.status) })
+    const res = await copyTargets({ root, folder: 'Orbit_과제_20261127', runKey: 'k1', targets, fetchOriginal, report: async (r) => void reported.push(r.status) })
     expect(res.map((r) => r.written_name)).toEqual(['과제_2.pdf', '과제_3.pdf', '_CON.txt'])
     expect(await (await out.getFileHandle('과제.pdf')).data.text()).toBe('사용자 파일')
     expect(reported).toEqual(['copied', 'copied', 'copied'])

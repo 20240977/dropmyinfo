@@ -69,7 +69,7 @@ test('단일 자료 내보내기: 원본·본문·메타데이터·메모·매�
   const r = await request.get(`/api/v1/items/${id}/export`)
   expect(r.ok()).toBeTruthy()
   expect(r.headers()['content-type']).toContain('application/zip')
-  expect(decodeURIComponent(r.headers()['content-disposition'])).toContain(`DropMyInfo_${tag}`)
+  expect(decodeURIComponent(r.headers()['content-disposition'])).toContain(`Orbit_${tag}`)
   const v = verify(await r.body())
   expect(v.bad).toEqual([])
   expect(v.unlisted).toEqual([])

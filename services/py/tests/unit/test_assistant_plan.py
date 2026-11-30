@@ -77,7 +77,7 @@ def test_plan_targets_only_items_with_real_match() -> None:
     plan = asyncio.run(s.create_plan("organize_copy", "네트워크 과제"))
     assert [t["id"] for t in plan["targets"]] == [str(a), str(b)]  # 오타 유사도로만 맞은 자료는 뺀다
     assert plan["state"] == "proposed" and len(plan["plan_hash"]) == 64
-    assert plan["output_folder"] == "DropMyInfo_네트워크_과제_20261127"
+    assert plan["output_folder"] == "Orbit_네트워크_과제_20261127"
 
 
 def test_approve_once_then_reject() -> None:
@@ -85,7 +85,7 @@ def test_approve_once_then_reject() -> None:
     plan = asyncio.run(s.create_plan("organize_copy", "과제"))
     pid = UUID(plan["id"])
     run = asyncio.run(s.approve(pid, plan["plan_hash"], "바탕 화면"))
-    assert run["output_folder"].startswith("DropMyInfo_과제_") and len(run["item_ids"]) == 2
+    assert run["output_folder"].startswith("Orbit_과제_") and len(run["item_ids"]) == 2
     with pytest.raises(AssistantError) as e:
         asyncio.run(s.approve(pid, plan["plan_hash"], "바탕 화면"))
     assert e.value.code == "PLAN_ALREADY_USED" and len(repo.runs) == 1

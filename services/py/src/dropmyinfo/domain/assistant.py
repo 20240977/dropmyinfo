@@ -109,10 +109,10 @@ def classify(text: str) -> Interpretation:
 
 
 def output_folder_name(topic: str, now: datetime) -> str:
-    """DropMyInfo_{주제}_{YYYYMMDD}: 금지 문자 제거, 주제 42자 제한 (프로토타입과 같음)."""
+    """Orbit_{주제}_{YYYYMMDD}: 금지 문자 제거, 주제 42자 제한 (앱 이름 변경 전에는 DropMyInfo_)."""
     safe = re.sub(r"[<>:\"/\\|?*]", " ", strip_invisible_name(topic))
     safe = re.sub(r"\s+", "_", safe.strip())[:42] or "관련_자료"
-    return f"DropMyInfo_{safe}_{now.strftime('%Y%m%d')}"
+    return f"Orbit_{safe}_{now.strftime('%Y%m%d')}"
 
 
 def plan_hash(intent: str, topic: str, targets: list[tuple[str, str]]) -> str:

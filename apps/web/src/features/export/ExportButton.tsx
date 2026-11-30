@@ -13,7 +13,7 @@ export function ExportButton({ itemId, title }: { itemId: string; title: string 
       onClick={async () => {
         setBusy(true)
         try {
-          const r = await saveZip(`/api/v1/items/${itemId}/export`, `DropMyInfo_${title}.zip`)
+          const r = await saveZip(`/api/v1/items/${itemId}/export`, `Orbit_${title}.zip`)
           if (r.saved) toast('내보냈습니다', r.name)
         } catch (e) {
           toast('내보내지 못했습니다', e instanceof Error ? e.message : '', 'error')

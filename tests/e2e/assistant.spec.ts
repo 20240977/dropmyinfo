@@ -37,7 +37,7 @@ test('상단 검색에 정리 명령을 넣으면 비서에서 계획(대상·�
   await expect(page).toHaveURL(/\/assistant\?tool=organize/)
   const plan = page.getByTestId('organize-plan')
   await expect(plan).toContainText('네트워크프로그래밍 과제')
-  await expect(plan).toContainText('DropMyInfo_네트워크프로그래밍_과제_')
+  await expect(plan).toContainText('Orbit_네트워크프로그래밍_과제_')
   await expect(plan).toContainText('원본은 그대로 두고 복사본만 만듭니다')
   expect((await (await request.get('/api/v1/overview')).json()).item_count).toBe(before) // 계획만 만들고 바꾼 것 없음
 })
@@ -79,7 +79,7 @@ test('계획을 만든 뒤 대상 자료가 수정되면 승인을 거부한다'
   const again = await call(page, 'POST', '/assistant/plans', { intent: 'organize_copy', topic: tag })
   const ok = await call(page, 'POST', `/assistant/plans/${again.json.id}/approve`, { plan_hash: again.json.plan_hash, destination_label: '시험 폴더' })
   expect(ok.status).toBe(200)
-  expect(String(ok.json.output_folder)).toMatch(/^DropMyInfo_계획시험\d+_\d{8}$/)
+  expect(String(ok.json.output_folder)).toMatch(/^Orbit_계획시험\d+_\d{8}$/)
   const twice = await call(page, 'POST', `/assistant/plans/${again.json.id}/approve`, { plan_hash: again.json.plan_hash, destination_label: '시험 폴더' })
   expect(twice.json.code).toBe('PLAN_ALREADY_USED')
 })

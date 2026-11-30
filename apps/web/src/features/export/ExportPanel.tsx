@@ -54,7 +54,7 @@ export function ExportPanel() {
   const save = async () => {
     if (!job) return
     try {
-      const r = await saveZip(`/api/v1/exports/${job}/download`, 'DropMyInfo_전체.zip')
+      const r = await saveZip(`/api/v1/exports/${job}/download`, 'Orbit_전체.zip')
       if (r.saved) {
         setMessage(`${r.name}(으)로 저장했습니다. 서버의 임시 파일은 지웠습니다.`)
         setJob(null)

@@ -38,7 +38,7 @@ def export_path(data_dir: Path, job_id: UUID) -> Path:
 
 def _download_name(label: str, now_s: str) -> str:
     safe = re.sub(r'[<>:"/\\|?*]', "_", strip_invisible_name(label)).strip(" .")[:60] or "자료"
-    return f"DropMyInfo_{safe}_{now_s}.zip"
+    return f"Orbit_{safe}_{now_s}.zip"
 
 
 def _zip_response(path: Path, filename: str) -> FileResponse:

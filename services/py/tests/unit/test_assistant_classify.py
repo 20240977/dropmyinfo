@@ -112,11 +112,8 @@ def test_topic_extraction_matches_prototype() -> None:
 
 def test_output_folder_and_plan_hash() -> None:
     now = datetime(2026, 11, 27, tzinfo=UTC)
-    assert (
-        output_folder_name('네트워크/프로그래밍: "과제"', now)
-        == "DropMyInfo_네트워크_프로그래밍_과제_20261127"
-    )
-    assert len(output_folder_name("가" * 100, now)) == len("DropMyInfo__20261127") + 42
+    assert output_folder_name('네트워크/프로그래밍: "과제"', now) == "Orbit_네트워크_프로그래밍_과제_20261127"
+    assert len(output_folder_name("가" * 100, now)) == len("Orbit__20261127") + 42
     a = plan_hash("organize_copy", "t", [("i1", "v1"), ("i2", "v2")])
     assert a == plan_hash("organize_copy", "t", [("i2", "v2"), ("i1", "v1")])  # 순서 무관
     assert a != plan_hash("organize_copy", "t", [("i1", "v1"), ("i2", "v3")])  # 버전이 바뀌면 달라진다
