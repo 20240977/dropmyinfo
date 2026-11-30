@@ -101,7 +101,7 @@ export function PerformanceCard() {
       <p className="section-sub">
         {live
           ? 'PC 실측 에이전트가 이 PC에서 직접 잰 값입니다. 에이전트는 이 PC 안에서만 응답합니다.'
-          : '브라우저가 실제로 공개한 정보와 DropMyInfo 서비스 상태만 표시합니다. CPU·RAM 실시간 사용률은 로컬 에이전트 연결 후 제공됩니다.'}
+          : '브라우저가 실제로 공개한 정보와 Orbit 서비스 상태만 표시합니다. CPU·RAM 실시간 사용률은 로컬 에이전트 연결 후 제공됩니다.'}
       </p>
       {data?.agent && !live && AGENT_NOTE[data.agent.state] && (
         <div className="setup-note" role="status" data-testid="agent-note">
@@ -136,7 +136,7 @@ export function PerformanceCard() {
         )}
       </div>
       <h3 className="section-title" style={{ marginTop: 16, fontSize: '.95rem' }}>
-        DropMyInfo 서비스
+        Orbit 서비스
       </h3>
       {isLoading ? (
         <p className="section-sub">상태를 확인하는 중입니다.</p>

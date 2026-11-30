@@ -47,7 +47,7 @@ export function TrashPage() {
   const items = data?.pages.flatMap((p) => p.items) ?? []
   return (
     <Shell>
-      <PageHead title="삭제함" sub="DropMyInfo는 PC의 실제 파일을 삭제하지 않습니다." />
+      <PageHead title="삭제함" sub="Orbit은 PC의 실제 파일을 삭제하지 않습니다." />
       {items.length ? (
         <div className="card panel">
           <div className="list" aria-label="삭제한 자료 목록">

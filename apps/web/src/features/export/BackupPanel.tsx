@@ -94,7 +94,7 @@ export function BackupPanel() {
                 </div>
               )}
               <p className="section-sub">
-                이 백업으로 되돌리려면 DropMyInfo를 닫고 PowerShell에서 <code>scripts\start.ps1 -Restore {b.name}</code>를 실행하세요. 지금 데이터는 지우지 않고 옆에 남겨 둡니다.
+                이 백업으로 되돌리려면 Orbit을 닫고 PowerShell에서 <code>scripts\start.ps1 -Restore {b.name}</code>를 실행하세요. 지금 데이터는 지우지 않고 옆에 남겨 둡니다.
               </p>
             </div>
           ))

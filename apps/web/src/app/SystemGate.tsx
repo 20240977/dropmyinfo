@@ -12,7 +12,7 @@ export function SystemGate({ children }: { children: ReactNode }) {
   if (isLoading) return <div className="app" aria-busy="true" />
   if (isError || !data)
     return (
-      <GateFrame title="DropMyInfo 서비스에 연결하지 못했습니다">
+      <GateFrame title="Orbit 서비스에 연결하지 못했습니다">
         <p className="section-sub">Docker 서비스가 준비될 때까지 잠시 기다린 뒤 다시 시도하세요.</p>
         <div className="modal-actions">
           <button className="primary-btn" onClick={() => refetch()}>
@@ -41,7 +41,7 @@ export function SystemGate({ children }: { children: ReactNode }) {
           {data.message}
         </div>
       ) : (
-        <p className="section-sub">DropMyInfo 내부 데이터를 아래 위치에 저장합니다. 원본 파일은 이 폴더에 복사본으로 보관됩니다.</p>
+        <p className="section-sub">Orbit 내부 데이터를 아래 위치에 저장합니다. 원본 파일은 이 폴더에 복사본으로 보관됩니다.</p>
       )}
       {data.data_root && (
         <div className="field" style={{ marginTop: 14 }}>
@@ -69,7 +69,7 @@ export function SystemGate({ children }: { children: ReactNode }) {
           </button>
         ) : (
           <button className="primary-btn" onClick={confirm} disabled={busy}>
-            DropMyInfo 시작
+            Orbit 시작
           </button>
         )}
       </div>
@@ -82,8 +82,8 @@ function GateFrame({ title, children }: { title: string; children: ReactNode }) 
     <div className="modal-backdrop" style={{ background: 'var(--bg)' }}>
       <div className="modal" role="dialog" aria-modal="true" aria-labelledby="gate-title" style={{ maxWidth: 640 }}>
         <div className="brand" style={{ marginBottom: 14 }}>
-          <span className="brand-mark">D</span>
-          <strong>DropMyInfo</strong>
+          <span className="brand-mark">O</span>
+          <strong>Orbit</strong>
         </div>
         <h2 id="gate-title">{title}</h2>
         {children}

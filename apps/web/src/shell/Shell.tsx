@@ -55,8 +55,8 @@ export function Shell({ children, wide = false }: { children: ReactNode; wide?: 
           <button className="icon-btn mobile-menu" aria-label="메뉴 열기" aria-expanded={sidebarOpen} onClick={toggleSidebar}>
             ☰
           </button>
-          <span className="brand-mark">D</span>
-          <strong>DropMyInfo</strong>
+          <span className="brand-mark">O</span>
+          <strong>Orbit</strong>
         </div>
         <form className="global-search" onSubmit={submit} role="search">
           <span aria-hidden="true">⌕</span>

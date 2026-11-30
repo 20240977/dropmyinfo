@@ -44,7 +44,7 @@ test('삭제함으로 옮기면 목록·검색에서 빠지고 원본은 그대�
   await page.goto(`/items/${id}`)
   await page.getByRole('button', { name: '삭제함으로' }).click()
   const modal = page.getByRole('dialog', { name: '삭제함으로 옮길까요?' })
-  await expect(modal).toContainText('PC에 있는 원본 파일과 DropMyInfo가 보관한 원본은 지우지 않습니다')
+  await expect(modal).toContainText('PC에 있는 원본 파일과 Orbit이 보관한 원본은 지우지 않습니다')
   await modal.getByRole('button', { name: '삭제함으로 옮기기' }).click()
   await expect(page).toHaveURL(/\/trash/)
   await expect(page.getByLabel('삭제한 자료 목록')).toContainText(word)

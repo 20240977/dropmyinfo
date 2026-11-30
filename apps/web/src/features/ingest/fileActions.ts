@@ -179,7 +179,7 @@ export function useFileActions() {
         body: { relative_paths: r.files.map((f) => f.relativePath) },
       })
       await run(r.files, name, sourceId, r.truncated)
-      if (res.missing) toast('원래 위치에서 사라진 파일이 있습니다', `${res.missing}개 파일은 PC에 없지만 DropMyInfo 안의 복사본은 그대로 남아 있습니다.`)
+      if (res.missing) toast('원래 위치에서 사라진 파일이 있습니다', `${res.missing}개 파일은 PC에 없지만 Orbit 안의 복사본은 그대로 남아 있습니다.`)
     },
     [run, toast],
   )

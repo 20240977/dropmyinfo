@@ -170,7 +170,7 @@ export function JobsPage() {
           <FieldRow label="사용자 자료 폴더" value={overview.source_folder_name || '없음'} />
           <FieldRow label="파일 쓰기" value="대상 폴더 선택 시에만 허용" />
           <FieldRow label="OneDrive 사용자 자료" value="허용" />
-          <FieldRow label="DropMyInfo 내부 데이터" value="OneDrive 외부 로컬 저장" />
+          <FieldRow label="Orbit 내부 데이터" value="OneDrive 외부 로컬 저장" />
         </div>
       </div>
       {retry && <RetryModal jobId={retry.job_id} title={retry.title} reason={retry.user_error_message} onClose={() => setRetry(null)} />}

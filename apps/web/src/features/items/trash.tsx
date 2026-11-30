@@ -68,9 +68,9 @@ export function DeleteButton({ item }: { item: ItemRow }) {
       {open && (
         <Modal title="삭제함으로 옮길까요?" onClose={() => setOpen(false)}>
           <p>
-            <strong>{item.display_title}</strong>을(를) DropMyInfo 목록과 검색에서 뺍니다.
+            <strong>{item.display_title}</strong>을(를) Orbit 목록과 검색에서 뺍니다.
           </p>
-          <div className="setup-note">PC에 있는 원본 파일과 DropMyInfo가 보관한 원본은 지우지 않습니다. 삭제함에서 언제든 되돌릴 수 있습니다.</div>
+          <div className="setup-note">PC에 있는 원본 파일과 Orbit이 보관한 원본은 지우지 않습니다. 삭제함에서 언제든 되돌릴 수 있습니다.</div>
           <div className="modal-actions">
             <button className="ghost-btn" onClick={() => setOpen(false)}>
               취소

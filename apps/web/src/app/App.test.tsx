@@ -19,7 +19,7 @@ function mockFetch(routes: Routes) {
   return calls
 }
 
-const READY = { state: 'ready', reason_code: null, message: null, data_root: 'D:\\DropMyInfoData', checks: [] }
+const READY = { state: 'ready', reason_code: null, message: null, data_root: 'D:\\OrbitData', checks: [] }
 const OVERVIEW = {
   item_count: 0,
   processing_count: 0,
@@ -65,7 +65,7 @@ test('게이트 확인 전에는 셸 대신 검사 결과와 시작 버튼을 �
     '/api/v1/overview': OVERVIEW,
   })
   renderAt('/')
-  const start = await screen.findByRole('button', { name: 'DropMyInfo 시작' })
+  const start = await screen.findByRole('button', { name: 'Orbit 시작' })
   expect(screen.queryByRole('complementary', { name: '주요 메뉴' })).not.toBeInTheDocument()
   expect(screen.getByText(/OneDrive 밖/)).toBeInTheDocument()
   await userEvent.click(start)

@@ -120,7 +120,7 @@ function InfoTab({ item }: { item: ItemRow }) {
         <Field label="수정 시각" value={formatDate(item.source_modified_at ?? item.updated_at)} />
         <Field label="저장 시각" value={formatDate(item.saved_at)} />
         <Field label="버전" value={`${item.version_no}번째`} />
-        <Field label="원본 보관" value="DropMyInfo 데이터 폴더에 읽기 전용으로 보관 (PC 파일은 바꾸지 않음)" />
+        <Field label="원본 보관" value="Orbit 데이터 폴더에 읽기 전용으로 보관 (PC 파일은 바꾸지 않음)" />
       </div>
     </>
   )
