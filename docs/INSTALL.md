@@ -56,7 +56,7 @@ uv run --with huggingface_hub python scripts/fetch_models.py D:\DropMyInfoData
 scripts\start.ps1 -DataRoot D:\DropMyInfoData
 ```
 
-브라우저가 `http://127.0.0.1:17831`을 엽니다. 첫 화면에서 **DropMyInfo 시작**을 누르면 설치가 끝납니다. 이 주소는 이 PC에서만 열립니다(127.0.0.1 전용).
+브라우저가 `http://127.0.0.1:17831`을 엽니다. 첫 화면에서 **Orbit 시작**을 누르면 설치가 끝납니다. 이 주소는 이 PC에서만 열립니다(127.0.0.1 전용).
 
 `uv`가 없으면 `winget install astral-sh.uv`로 설치합니다.
 
